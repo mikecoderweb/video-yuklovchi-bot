@@ -1,0 +1,10 @@
+.env
+.venv*/
+__pycache__/
+downloads/
+node_modules/
+_backup/
+bot.db
+cookies.txt
+.DS_Store
+*.db

@@ -1,6 +1,8 @@
+import re
 import unittest
+from pathlib import Path
 
-from videobot import config, downloader, media, security, texts
+from videobot import config, downloader, gallery, media, security, texts
 from videobot.handlers import Request, format_keyboard, quality_ladder
 from videobot.storage import Storage
 
@@ -52,15 +54,36 @@ class FormatTest(unittest.TestCase):
 
 
 class StorageTest(unittest.TestCase):
-    def test_cache_and_stats(self):
+    def test_users_limits_and_cache(self):
         s = Storage(":memory:")
         s.add_user(1)
         s.add_user(1)
+        s.set_lang(1, "ru")
+        s.set_blocked(2, True)
         s.save_file("k", "video", "id", "c")
-        s.count_download()
-        s.count_download()
+        s.log_download(1, "youtube.com")
         self.assertEqual(s.get_file("k"), ("video", "id", "c"))
-        self.assertEqual(s.stats(), {"users": 1, "downloads": 2, "cached": 1})
+        self.assertEqual((s.get_lang(1), s.is_blocked(2), s.user_ids()), ("ru", True, [1]))
+        self.assertEqual(s.downloads_today(1), 1)
+        self.assertEqual(s.stats()["sites"], [("youtube.com", 1)])
+
+
+class TextTest(unittest.TestCase):
+    def test_every_text_has_all_languages_with_same_placeholders(self):
+        for key, variants in texts._T.items():
+            self.assertEqual(len(variants), len(texts.LANGS), key)
+            fields = [sorted(re.findall(r"{(\w+)}", v)) for v in variants]
+            self.assertTrue(all(f == fields[0] for f in fields), key)
+
+
+class GalleryTest(unittest.TestCase):
+    def test_only_known_platform_posts(self):
+        self.assertTrue(gallery.is_gallery_url("https://www.instagram.com/p/abc/"))
+        self.assertFalse(gallery.is_gallery_url("https://www.instagram.com/reel/abc/"))
+        self.assertFalse(gallery.is_gallery_url("https://evil.test/p/abc"))
+
+    def test_url_cannot_be_read_as_option(self):
+        self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])
 
 
 if __name__ == "__main__":

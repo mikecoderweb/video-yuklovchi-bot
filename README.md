@@ -1,22 +1,64 @@
 # Telegram Video Yuklovchi Bot
 
-Python 3.11+ · aiogram 3 · yt-dlp · ffmpeg
+Python 3.11+ · aiogram 3 · yt-dlp · gallery-dl · ffmpeg
 
-## Ishga tushirish (Mac)
+## Mac da ishga tushirish
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-
-# ffmpeg (brew'siz); bot uni node_modules ichidan o'zi topadi
-npm install
-
-cp .env.example .env     # BOT_TOKEN ni yozing
+npm install              # ffmpeg (brew'siz)
+cp .env.example .env     # BOT_TOKEN va ADMIN_ID ni yozing
 python bot.py
 ```
 
 Testlar: `python -m unittest -v`
+
+## Serverga joylash (Linux VPS, Docker)
+
+```bash
+git clone <repo> bot && cd bot
+cp .env.example .env && nano .env
+docker compose up -d --build
+docker compose logs -f bot
+```
+
+Bot yiqilsa yoki server qayta yonsa o'zi ko'tariladi. Bitta token bilan faqat
+**bitta** nusxa ishlasin (Mac'dagisini to'xtating).
+
+Haftalik yangilash (`crontab -e`):
+
+```
+0 4 * * 1 /path/to/bot/scripts/update.sh >> /var/log/bot-update.log 2>&1
+```
+
+## 50 MB dan katta fayllar (Local Bot API)
+
+1. https://my.telegram.org dan `api_id` va `api_hash` oling.
+2. Botni bulutli API dan bir marta chiqaring:
+   `https://api.telegram.org/bot<TOKEN>/logOut`
+3. `.env`:
+   ```
+   TELEGRAM_API_ID=...
+   TELEGRAM_API_HASH=...
+   BOT_API_URL=http://telegram-bot-api:8081
+   MAX_FILE_MB=2000
+   ```
+4. `docker compose --profile localapi up -d --build`
+
+`TELEGRAM_LOCAL` rejimida server yuklab olingan faylni diskdagi yo'l sifatida
+beradi. "Qo'shiqni topish" ishlashi uchun `botapi` volume'ini bot konteyneriga
+ham `/var/lib/telegram-bot-api` ga ulang, fayllarni o'qish ruxsatini bering va
+`BOT_API_LOCAL_FILES=1` qiling.
+
+Katta fayllar uchun diskda joy va `MAX_CONCURRENT` ni hisobga oling.
+
+## Admin
+
+`/admin`, `/stats`, `/broadcast` (xabarga reply), `/block ID`, `/unblock ID`.
+Yuklashda xato bo'lsa adminga xabar keladi (bir xil xato 10 daqiqada bir marta).
+Bot sizga yozishi uchun avval o'zingiz `/start` bosing.
 
 ## Tuzilishi
 
@@ -24,26 +66,19 @@ Testlar: `python -m unittest -v`
 |---|---|
 | `bot.py` | ishga tushirish |
 | `videobot/handlers.py` | buyruqlar, tugmalar, yuklash jarayoni |
-| `videobot/downloader.py` | yt-dlp |
+| `videobot/downloader.py` | video va MP3 (yt-dlp) |
+| `videobot/gallery.py` | rasm postlari va karusel (gallery-dl) |
+| `videobot/music.py` | qo'shiqni aniqlash (audd.io) |
+| `videobot/access.py` | bloklash, til, majburiy obuna |
+| `videobot/admin.py`, `notify.py` | admin panel, xato xabarlari |
 | `videobot/security.py` | havolani tekshirish (SSRF himoyasi) |
-| `videobot/media.py` | ffmpeg: muqova va o'lchamlar |
-| `videobot/storage.py` | SQLite: file_id keshi, statistika |
-| `videobot/config.py`, `texts.py` | sozlamalar va matnlar |
-
-## Imkoniyatlar
-
-- Muqova, nom, platforma, davomiylik va hajm bilan kartochka
-- 1080p / 720p / 480p / 360p / MP3
-- Progress bar, navbat, yuklashni to'xtatish
-- Fayl katta bo'lsa sifat avtomatik pasayadi
-- Bir marta yuklangan video qayta so'ralsa darhol yuboriladi
-- Xatodan keyin tugmalar qaytadi
-- `/stats` (faqat `ADMIN_ID`)
+| `videobot/storage.py` | SQLite |
+| `videobot/media.py`, `config.py`, `texts.py` | ffmpeg, sozlamalar, matnlar (uz/ru/en) |
 
 ## Eslatmalar
 
-- yt-dlp ni yangilab turing: `pip install -U "yt-dlp[default]"`
-- Login talab qilinsa: cookies.txt eksport qilib, `COOKIES_FILE` ga yozing.
-- Serverga qo'yilganda ichki tarmoqqa chiqishni firewall bilan ham yoping:
-  havola tekshiruvi redirect va DNS rebinding holatlarini to'liq qoplamaydi.
+- Instagram ko'pincha `cookies.txt` talab qiladi. Asosiy akkauntingiz cookie'sini
+  ishlatmang: akkaunt bloklanishi mumkin.
+- Serverda ichki tarmoqqa chiqishni firewall bilan ham yoping: havola tekshiruvi
+  redirect va DNS rebinding holatlarini to'liq qoplamaydi.
 - Bot profil rasmi: @BotFather → `/setuserpic` → `assets/avatar.png`

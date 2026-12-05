@@ -1,6 +1,9 @@
-"""SQLite: yuborilgan fayllar keshi (file_id) va statistika."""
+"""SQLite: foydalanuvchilar, yuklashlar tarixi va file_id keshi."""
 import sqlite3
+import time
 from pathlib import Path
+
+DAY = 24 * 60 * 60
 
 
 class Storage:
@@ -8,40 +11,75 @@ class Storage:
         self.db = sqlite3.connect(path)
         self.db.executescript(
             """
-            CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY, lang TEXT, blocked INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS downloads (user_id INTEGER, site TEXT, at REAL);
+            CREATE INDEX IF NOT EXISTS downloads_user ON downloads (user_id, at);
             CREATE TABLE IF NOT EXISTS files (
                 key TEXT PRIMARY KEY, kind TEXT NOT NULL, file_id TEXT NOT NULL, caption TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS stats (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
             """
         )
 
+    def _run(self, sql: str, *args) -> None:
+        with self.db:
+            self.db.execute(sql, args)
+
+    def _one(self, sql: str, *args):
+        return self.db.execute(sql, args).fetchone()
+
+    # foydalanuvchilar
     def add_user(self, user_id: int) -> None:
-        with self.db:
-            self.db.execute("INSERT OR IGNORE INTO users VALUES (?)", (user_id,))
+        self._run("INSERT OR IGNORE INTO users (id) VALUES (?)", user_id)
 
-    def get_file(self, key: str) -> tuple[str, str, str] | None:
-        return self.db.execute("SELECT kind, file_id, caption FROM files WHERE key=?", (key,)).fetchone()
+    def user_ids(self) -> list[int]:
+        return [r[0] for r in self.db.execute("SELECT id FROM users WHERE blocked=0")]
 
-    def save_file(self, key: str, kind: str, file_id: str, caption: str) -> None:
-        with self.db:
-            self.db.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?)", (key, kind, file_id, caption))
+    def get_lang(self, user_id: int) -> str | None:
+        row = self._one("SELECT lang FROM users WHERE id=?", user_id)
+        return row[0] if row else None
 
-    def forget_file(self, key: str) -> None:
-        with self.db:
-            self.db.execute("DELETE FROM files WHERE key=?", (key,))
+    def set_lang(self, user_id: int, lang: str) -> None:
+        self.add_user(user_id)
+        self._run("UPDATE users SET lang=? WHERE id=?", lang, user_id)
 
-    def count_download(self) -> None:
-        with self.db:
-            self.db.execute(
-                "INSERT INTO stats VALUES ('downloads', 1) "
-                "ON CONFLICT(name) DO UPDATE SET value = value + 1"
-            )
+    def set_blocked(self, user_id: int, blocked: bool) -> None:
+        self.add_user(user_id)
+        self._run("UPDATE users SET blocked=? WHERE id=?", int(blocked), user_id)
+
+    def is_blocked(self, user_id: int) -> bool:
+        row = self._one("SELECT blocked FROM users WHERE id=?", user_id)
+        return bool(row and row[0])
+
+    # yuklashlar
+    def log_download(self, user_id: int, site: str) -> None:
+        self._run("INSERT INTO downloads VALUES (?,?,?)", user_id, site, time.time())
+
+    def downloads_today(self, user_id: int) -> int:
+        return self._one(
+            "SELECT COUNT(*) FROM downloads WHERE user_id=? AND at>?", user_id, time.time() - DAY
+        )[0]
 
     def stats(self) -> dict:
-        one = lambda q: (self.db.execute(q).fetchone() or (0,))[0]
+        since = time.time() - DAY
         return {
-            "users": one("SELECT COUNT(*) FROM users"),
-            "downloads": one("SELECT value FROM stats WHERE name='downloads'"),
-            "cached": one("SELECT COUNT(*) FROM files"),
+            "users": self._one("SELECT COUNT(*) FROM users")[0],
+            "blocked": self._one("SELECT COUNT(*) FROM users WHERE blocked=1")[0],
+            "downloads": self._one("SELECT COUNT(*) FROM downloads")[0],
+            "today": self._one("SELECT COUNT(*) FROM downloads WHERE at>?", since)[0],
+            "cached": self._one("SELECT COUNT(*) FROM files")[0],
+            "sites": self.db.execute(
+                "SELECT site, COUNT(*) n FROM downloads GROUP BY site ORDER BY n DESC LIMIT 8"
+            ).fetchall(),
         }
+
+    # kesh
+    def get_file(self, key: str) -> tuple[str, str, str] | None:
+        return self._one("SELECT kind, file_id, caption FROM files WHERE key=?", key)
+
+    def save_file(self, key: str, kind: str, file_id: str, caption: str) -> None:
+        self._run("INSERT OR REPLACE INTO files VALUES (?,?,?,?)", key, kind, file_id, caption)
+
+    def forget_file(self, key: str) -> None:
+        self._run("DELETE FROM files WHERE key=?", key)

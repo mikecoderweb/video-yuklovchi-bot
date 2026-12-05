@@ -1,0 +1,7 @@
+*
+!bot.py
+!requirements.txt
+!videobot/**
+!assets/**
+**/__pycache__
+**/.DS_Store

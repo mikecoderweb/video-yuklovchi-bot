@@ -9,17 +9,28 @@ import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandStart
-from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    InputMediaVideo,
+    Message,
+)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from . import config, downloader, media, texts
+from . import config, downloader, gallery, media, music, texts
+from .access import is_subscribed
+from .notify import notify_admin
 from .security import is_safe_url, platform_name
 from .storage import Storage
+from .texts import t
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -36,6 +47,8 @@ class Request:
     caption: str
     qualities: list[int]
     sizes: dict[int, int | None]
+    lang: str = "uz"
+    site: str = ""
     cancel: threading.Event = field(default_factory=threading.Event)
 
 
@@ -62,15 +75,15 @@ def format_keyboard(token: str, req: Request) -> InlineKeyboardMarkup:
             label += f" · {texts.fmt_size(size)}" + (" ⚠️" if size > config.MAX_BYTES else "")
         kb.button(text=label, callback_data=f"dl:{q}:{token}")
     kb.button(text="🎵 MP3 (audio)", callback_data=f"dl:a:{token}")
-    kb.button(text="✖️ Bekor qilish", callback_data=f"cancel:{token}")
+    kb.button(text=t(req.lang, "cancel"), callback_data=f"cancel:{token}")
     n = len(req.qualities)
     kb.adjust(*[2] * (n // 2), *[1] * (n % 2), 1, 1)
     return kb.as_markup()
 
 
-def stop_keyboard(token: str) -> InlineKeyboardMarkup:
+def stop_keyboard(token: str, lang: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="⛔ To'xtatish", callback_data=f"cancel:{token}")
+    kb.button(text=t(lang, "stop"), callback_data=f"cancel:{token}")
     return kb.as_markup()
 
 
@@ -100,9 +113,9 @@ async def safe_delete(msg: Message):
 
 # ---------------------------------------------------------------- buyruqlar
 @router.message(CommandStart())
-async def cmd_start(m: Message, storage: Storage):
+async def cmd_start(m: Message, storage: Storage, lang: str):
     storage.add_user(m.from_user.id)
-    text = texts.WELCOME.format(name=texts.clip(m.from_user.first_name or "do'st", 64))
+    text = t(lang, "welcome", name=texts.clip(m.from_user.first_name or "👤", 64))
     banner = config.ASSETS / "welcome.jpg"
     if banner.is_file():
         try:
@@ -114,63 +127,136 @@ async def cmd_start(m: Message, storage: Storage):
 
 
 @router.message(Command("help"))
-async def cmd_help(m: Message):
-    await m.answer(texts.HELP)
+async def cmd_help(m: Message, lang: str):
+    await m.answer(t(lang, "help", mb=config.MAX_FILE_MB, min=config.MAX_DURATION_MIN))
 
 
 @router.message(Command("about"))
-async def cmd_about(m: Message):
-    await m.answer(texts.ABOUT)
+async def cmd_about(m: Message, lang: str):
+    await m.answer(t(lang, "about"))
 
 
-@router.message(Command("stats"), F.from_user.id == config.ADMIN_ID)
-async def cmd_stats(m: Message, storage: Storage):
-    s = storage.stats()
-    await m.answer(
-        f"📊 <b>Statistika</b>\n👥 Foydalanuvchilar: {s['users']}\n"
-        f"📥 Yuklashlar: {s['downloads']}\n⚡ Keshdagi fayllar: {s['cached']}"
-    )
+@router.message(Command("lang"))
+async def cmd_lang(m: Message, lang: str):
+    kb = InlineKeyboardBuilder()
+    for code, name in texts.LANGS.items():
+        kb.button(text=name, callback_data=f"lang:{code}")
+    kb.adjust(1)
+    await m.answer(t(lang, "choose_lang"), reply_markup=kb.as_markup())
+
+
+@router.callback_query(F.data.startswith("lang:"))
+async def on_lang(c: CallbackQuery, storage: Storage):
+    code = c.data.split(":", 1)[1]
+    if code in texts.LANGS:
+        storage.set_lang(c.from_user.id, code)
+        await safe_edit(c.message, t(code, "lang_set"))
+    await safe_answer(c)
+
+
+@router.callback_query(F.data == "checksub")
+async def on_check_sub(c: CallbackQuery, bot: Bot, lang: str):
+    if await is_subscribed(bot, c.from_user.id):
+        await safe_answer(c)
+        await safe_edit(c.message, t(lang, "sub_ok"))
+    else:
+        await safe_answer(c, t(lang, "sub_no"), alert=True)
 
 
 # ---------------------------------------------------------------- havola
+def site_of(url: str) -> str:
+    return (urlsplit(url).hostname or "?").lower().removeprefix("www.").removeprefix("m.")
+
+
+def over_limit(storage: Storage, user: int) -> bool:
+    if not config.DAILY_LIMIT or user == config.ADMIN_ID:
+        return False
+    return storage.downloads_today(user) >= config.DAILY_LIMIT
+
+
 @router.message(F.text.regexp(URL_RE, mode="search") | F.caption.regexp(URL_RE, mode="search"))
-async def on_link(m: Message, storage: Storage):
-    if not m.from_user:
-        return
+async def on_link(m: Message, storage: Storage, bot: Bot, lang: str, bot_username: str):
     user = m.from_user.id
+    storage.add_user(user)
     if user in busy_users:
-        await m.reply("⏳ Avvalgi so'rov tugashini kuting.")
+        await m.reply(t(lang, "wait_prev"))
+        return
+    if over_limit(storage, user):
+        await m.reply(t(lang, "limit", n=config.DAILY_LIMIT))
         return
     url = URL_RE.search(m.text or m.caption).group(0).rstrip(".,;:!?)")
     busy_users.add(user)
     try:
-        storage.add_user(user)
-        await show_card(m, url)
+        wait = await m.reply(t(lang, "checking"))
+        if not await asyncio.to_thread(is_safe_url, url):
+            await wait.edit_text(t(lang, "bad_url"))
+            return
+        if gallery.is_gallery_url(url) and await send_gallery(m, url, bot_username):
+            storage.log_download(user, site_of(url))
+            await safe_delete(wait)
+            return
+        await show_card(m, wait, url, bot, lang)
     finally:
         busy_users.discard(user)
 
 
-async def show_card(m: Message, url: str):
-    wait = await m.reply("🔎 Havola tekshirilmoqda...")
+async def send_gallery(m: Message, url: str, bot_username: str) -> bool:
+    """False bo'lsa oddiy video yo'li bilan davom etiladi."""
+    workdir = config.DOWNLOAD_DIR / uuid.uuid4().hex
+    workdir.mkdir(parents=True)
     try:
-        if not await asyncio.to_thread(is_safe_url, url):
-            await wait.edit_text("❌ Havola noto'g'ri yoki ruxsat etilmagan.")
-            return
+        async with download_slots:
+            files = await gallery.download_gallery(url, workdir)
+        await send_files(m, files, f"📥 {bot_username}")
+        return True
+    except Exception as e:
+        log.warning("gallery (%s): %s", url, e)
+        return False
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+async def send_files(m: Message, files: list[Path], caption: str):
+    """Rasm/videolar albom bo'lib, 10 MB dan katta rasmlar hujjat bo'lib ketadi."""
+    album, documents = [], []
+    for path in files:
+        if path.suffix.lower() in gallery.VIDEO_EXT:
+            album.append(InputMediaVideo(media=FSInputFile(path), supports_streaming=True))
+        elif path.stat().st_size <= 10 * 1024 * 1024:
+            album.append(InputMediaPhoto(media=FSInputFile(path)))
+        else:
+            documents.append(path)
+    if len(album) > 1:
+        # aiogram obyektlari o'zgarmas: nusxa olinadi
+        album[0] = album[0].model_copy(update={"caption": caption})
+        await m.reply_media_group(album)
+    elif album:
+        item = album[0]
+        send = m.reply_video if isinstance(item, InputMediaVideo) else m.reply_photo
+        await send(item.media, caption=caption)
+    for path in documents:
+        await m.reply_document(FSInputFile(path), caption=caption)
+
+
+async def show_card(m: Message, wait: Message, url: str, bot: Bot, lang: str):
+    try:
         async with probe_slots:
             info = await asyncio.wait_for(asyncio.to_thread(downloader.fetch_info, url), timeout=60)
     except Exception as e:
         log.warning("fetch_info: %s", e)
-        await wait.edit_text(texts.error_text(e))
+        key = texts.error_key(e)
+        if key == "failed":
+            await notify_admin(bot, f"Havola ochilmadi: {site_of(url)}", f"{url}\n{e!r}")
+        await wait.edit_text(t(lang, key))
         return
 
     duration = info.get("duration")
     if info.get("is_live"):
-        await wait.edit_text("🔴 Jonli efirni yuklab bo'lmaydi.")
+        await wait.edit_text(t(lang, "live"))
         return
     if duration and duration > config.MAX_DURATION_MIN * 60:
         await wait.edit_text(
-            f"⏱ Video juda uzun ({texts.fmt_duration(duration)}).\n"
-            f"Maksimum: {config.MAX_DURATION_MIN} daqiqa."
+            t(lang, "too_long", dur=texts.fmt_duration(duration), min=config.MAX_DURATION_MIN)
         )
         return
 
@@ -179,7 +265,7 @@ async def show_card(m: Message, url: str):
         f"<b>{texts.clip(info.get('title') or 'Video', 150)}</b>\n\n"
         f"{texts.clip(platform_name(url), 60)}\n"
         + (f"👤 {uploader}\n" if uploader else "")
-        + f"⏱ {texts.fmt_duration(duration)}\n\n👇 <b>Formatni tanlang:</b>"
+        + f"⏱ {texts.fmt_duration(duration)}\n\n" + t(lang, "choose_format")
     )
     qualities = downloader.available_qualities(info)
     req = Request(
@@ -189,6 +275,8 @@ async def show_card(m: Message, url: str):
         caption=caption,
         qualities=qualities,
         sizes={q: downloader.estimate_size(info, q) for q in qualities},
+        lang=lang,
+        site=site_of(url),
     )
     token = uuid.uuid4().hex[:12]
     remember(token, req)
@@ -210,36 +298,40 @@ async def show_card(m: Message, url: str):
 
 # ---------------------------------------------------------------- tugmalar
 @router.callback_query(F.data.startswith("cancel:"))
-async def on_cancel(c: CallbackQuery):
+async def on_cancel(c: CallbackQuery, lang: str):
     token = c.data.split(":", 1)[1]
     req = running.get(token) or pending.get(token)
     if req and req.user != c.from_user.id:
-        await safe_answer(c, "Bu sizning so'rovingiz emas.", alert=True)
+        await safe_answer(c, t(lang, "not_yours"), alert=True)
         return
     if token in running:
         req.cancel.set()
-        await safe_answer(c, "To'xtatilmoqda...")
+        await safe_answer(c, t(lang, "stopping"))
         return
     pending.pop(token, None)
-    await safe_answer(c, "Bekor qilindi")
+    await safe_answer(c, t(lang, "cancelled"))
     await safe_delete(c.message)
 
 
 @router.callback_query(F.data.startswith("dl:"))
-async def on_download(c: CallbackQuery, storage: Storage, bot_username: str):
+async def on_download(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, bot_username: str):
     _, kind, token = c.data.split(":", 2)
     req = pending.get(token)
     if not req:
-        await safe_answer(c, "Havola eskirgan, qaytadan yuboring.", alert=True)
+        await safe_answer(c, t(lang, "expired"), alert=True)
         return
     if c.from_user.id != req.user:
-        await safe_answer(c, "Bu sizning so'rovingiz emas.", alert=True)
+        await safe_answer(c, t(lang, "not_yours"), alert=True)
         return
     if req.user in busy_users:
-        await safe_answer(c, "Avvalgi yuklash tugashini kuting ⏳", alert=True)
+        await safe_answer(c, t(lang, "wait_prev"), alert=True)
+        return
+    if over_limit(storage, req.user):
+        await safe_answer(c, t(lang, "limit", n=config.DAILY_LIMIT), alert=True)
         return
 
     pending.pop(token)
+    req.lang = lang
     busy_users.add(req.user)
     running[token] = req
     req.cancel.clear()
@@ -248,19 +340,22 @@ async def on_download(c: CallbackQuery, storage: Storage, bot_username: str):
     cache_key = f"{req.key}|{quality or 'mp3'}"
     try:
         await safe_answer(c)
-        if await send_cached(card, storage, cache_key):
+        if await send_cached(card, storage, cache_key, lang):
             await safe_delete(card)
         else:
             await download_and_send(card, token, req, quality, storage, cache_key, bot_username)
-        storage.count_download()
+        storage.log_download(req.user, req.site)
     except Exception as e:
         if isinstance(e, downloader.CancelledByUser):
-            note = "⛔ Yuklash to'xtatildi."
+            note = t(lang, "stopped")
         elif isinstance(e, downloader.TooBigError):
-            note = f"⚠️ <b>Fayl {config.MAX_FILE_MB} MB dan katta.</b>\nMP3 ni sinab ko'ring."
+            note = texts.too_big(lang)
         else:
             log.warning("Yuklashda xato (%s)", req.url, exc_info=True)
-            note = texts.error_text(e)
+            key = texts.error_key(e)
+            note = t(lang, key)
+            if key == "failed":
+                await notify_admin(bot, f"Yuklashda xato: {req.site}", f"{req.url}\n{e!r}")
         # tugmalar qaytadi: havolani qayta yubormasdan urinib ko'rish mumkin
         remember(token, req)
         await safe_edit(card, f"{req.caption}\n\n{note}", format_keyboard(token, req))
@@ -269,14 +364,23 @@ async def on_download(c: CallbackQuery, storage: Storage, bot_username: str):
         busy_users.discard(req.user)
 
 
-async def send_cached(card: Message, storage: Storage, key: str) -> bool:
+def song_keyboard(lang: str) -> InlineKeyboardMarkup | None:
+    if not config.AUDD_TOKEN:
+        return None
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t(lang, "find_song"), callback_data="song")
+    return kb.as_markup()
+
+
+async def send_cached(card: Message, storage: Storage, key: str, lang: str) -> bool:
     cached = storage.get_file(key)
     if not cached:
         return False
     kind, file_id, caption = cached
     send = {"audio": card.answer_audio, "video": card.answer_video, "document": card.answer_document}[kind]
     try:
-        await send(file_id, caption=caption)
+        extra = {"reply_markup": song_keyboard(lang)} if kind == "video" else {}
+        await send(file_id, caption=caption, **extra)
     except TelegramBadRequest:
         storage.forget_file(key)
         return False
@@ -292,19 +396,19 @@ def quality_ladder(req: Request, quality: int) -> list[int]:
 
 async def download_and_send(card, token, req, quality, storage, cache_key, bot_username):
     loop = asyncio.get_running_loop()
-    stop = stop_keyboard(token)
+    stop = stop_keyboard(token, req.lang)
     workdir = config.DOWNLOAD_DIR / uuid.uuid4().hex
     attempts = [None] if quality is None else quality_ladder(req, quality)
     try:
         if download_slots.locked():
-            await safe_edit(card, "🕒 <b>Navbatda turibsiz...</b>", stop)
+            await safe_edit(card, t(req.lang, "queued"), stop)
         async with download_slots:
             for i, q in enumerate(attempts):
                 if req.cancel.is_set():
                     raise downloader.CancelledByUser
-                note = f"⏳ <b>{'🎵 MP3' if q is None else f'🎬 {q}p'} yuklanmoqda...</b>"
+                note = t(req.lang, "downloading", what="🎵 MP3" if q is None else f"🎬 {q}p")
                 if q != quality:
-                    note += "\n♻️ Hajm katta bo'lgani uchun sifat pasaytirildi"
+                    note += "\n" + t(req.lang, "lowered")
                 await safe_edit(card, f"{note}\n\n{texts.progress_bar(0)}", stop)
 
                 last = 0.0
@@ -329,14 +433,14 @@ async def download_and_send(card, token, req, quality, storage, cache_key, bot_u
                     if i == len(attempts) - 1:
                         raise
 
-        await safe_edit(card, "📤 <b>Telegramga yuborilmoqda...</b>")
-        await send_result(card, result, quality, storage, cache_key, bot_username)
+        await safe_edit(card, t(req.lang, "sending"))
+        await send_result(card, result, quality, storage, cache_key, bot_username, req.lang)
         await safe_delete(card)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-async def send_result(card, result, quality, storage, cache_key, bot_username):
+async def send_result(card, result, quality, storage, cache_key, bot_username, lang):
     path: Path = result["path"]
     caption = f"<b>{texts.clip(result['title'], 200)}</b>\n\n📥 {bot_username}"
     duration = int(result["duration"]) if result["duration"] else None
@@ -361,6 +465,7 @@ async def send_result(card, result, quality, storage, cache_key, bot_username):
             height=height or result["height"],
             thumbnail=FSInputFile(thumb) if thumb else None,
             supports_streaming=True,
+            reply_markup=song_keyboard(lang),
         )
         kind, file = "video", sent.video
     else:
@@ -372,6 +477,44 @@ async def send_result(card, result, quality, storage, cache_key, bot_username):
         storage.save_file(cache_key, kind, file.file_id, caption)
 
 
+@router.callback_query(F.data == "song")
+async def on_song(c: CallbackQuery, storage: Storage, bot: Bot, lang: str):
+    user = c.from_user.id
+    video = getattr(c.message, "video", None)
+    if not config.AUDD_TOKEN or not video:
+        await safe_answer(c, t(lang, "song_fail"), alert=True)
+        return
+    if user in busy_users:
+        await safe_answer(c, t(lang, "wait_prev"), alert=True)
+        return
+    if over_limit(storage, user):
+        await safe_answer(c, t(lang, "limit", n=config.DAILY_LIMIT), alert=True)
+        return
+    busy_users.add(user)
+    workdir = config.DOWNLOAD_DIR / uuid.uuid4().hex
+    try:
+        await safe_answer(c, t(lang, "song_wait"))
+        workdir.mkdir(parents=True)
+        path = workdir / "video.mp4"
+        await bot.download(video.file_id, destination=path, timeout=300)
+        song = await music.recognize(path)
+        storage.log_download(user, "audd")  # pullik API: limitga kiradi
+        if not song:
+            await c.message.reply(t(lang, "song_none"))
+            return
+        text = f"🎵 <b>{texts.clip(song.get('artist') or '?', 100)}</b> — {texts.clip(song.get('title') or '?', 150)}"
+        if song.get("song_link"):
+            text += f"\n{texts.clip(song['song_link'], 300)}"
+        await c.message.reply(text)
+    except Exception as e:
+        log.warning("Qo'shiq aniqlash", exc_info=True)
+        await notify_admin(bot, "Qo'shiq aniqlashda xato", repr(e))
+        await c.message.reply(t(lang, "song_fail"))
+    finally:
+        busy_users.discard(user)
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 @router.message(F.chat.type == ChatType.PRIVATE)
-async def on_other(m: Message):
-    await m.answer("📎 Iltimos, video <b>havolasini</b> yuboring (https://...).")
+async def on_other(m: Message, lang: str):
+    await m.answer(t(lang, "send_link"))

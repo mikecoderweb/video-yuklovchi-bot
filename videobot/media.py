@@ -52,3 +52,11 @@ async def make_thumb(video: Path) -> Path | None:
         if out.exists() and out.stat().st_size:
             return out
     return None
+
+
+async def cut_audio(video: Path, out: Path, seconds: int) -> None:
+    if not config.FFMPEG:
+        raise RuntimeError("ffmpeg topilmadi")
+    await _ffmpeg("-y", "-i", str(video), "-t", str(seconds), "-vn", "-ac", "1", "-b:a", "128k", str(out))
+    if not out.exists() or not out.stat().st_size:
+        raise RuntimeError("Videoda ovoz yo'q")

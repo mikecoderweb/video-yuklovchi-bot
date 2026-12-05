@@ -36,9 +36,15 @@ MAX_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_CONCURRENT = _int("MAX_CONCURRENT", 3)
 MAX_DURATION_MIN = _int("MAX_DURATION_MIN", 60)
 COOKIES_FILE = os.getenv("COOKIES_FILE", "").strip()
+DAILY_LIMIT = _int("DAILY_LIMIT", 30)  # 0 = cheksiz
+REQUIRED_CHANNEL = os.getenv("REQUIRED_CHANNEL", "").strip()  # @kanal
+AUDD_TOKEN = os.getenv("AUDD_TOKEN", "").strip()
+BOT_API_URL = os.getenv("BOT_API_URL", "").strip()  # Local Bot API server
+BOT_API_LOCAL_FILES = _int("BOT_API_LOCAL_FILES", 0) == 1
 FFMPEG = find_ffmpeg()
 
 ASSETS = BASE_DIR / "assets"
-DOWNLOAD_DIR = BASE_DIR / "downloads"
-DB_PATH = BASE_DIR / "bot.db"
+DATA_DIR = Path(os.getenv("DATA_DIR", "").strip() or BASE_DIR)
+DOWNLOAD_DIR = DATA_DIR / "downloads"
+DB_PATH = DATA_DIR / "bot.db"
 QUALITIES = [1080, 720, 480, 360]

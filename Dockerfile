@@ -5,8 +5,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-# deno: YouTube uchun (Debian'dagi nodejs 20 eskirgan, yt-dlp 22+ talab qiladi)
-COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
+# node 22: YouTube uchun (Debian'dagi nodejs 20 eskirgan). Xotira cheklangan:
+# bepul serverda 512 MB, deno bunga sig'madi
+COPY --from=node:22-trixie-slim /usr/local/bin/node /usr/local/bin/node
+ENV NODE_OPTIONS="--max-old-space-size=160 --max-semi-space-size=1"
 
 WORKDIR /app
 COPY requirements.txt .

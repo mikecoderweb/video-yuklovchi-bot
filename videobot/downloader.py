@@ -1,8 +1,9 @@
 """yt-dlp bilan ishlash. Funksiyalar bloklovchi: asyncio.to_thread orqali chaqiriladi."""
 import re
-import shutil
 import threading
+from contextlib import nullcontext
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yt_dlp
 
@@ -10,6 +11,17 @@ from . import config
 from .security import known_platform
 
 MEDIA_EXT = {".mp4", ".mkv", ".webm", ".mov", ".mp3", ".m4a"}
+
+
+_youtube_lock = threading.Lock()
+
+
+def memory_guard(url: str):
+    """YouTube har safar ~250 MB oladi: kichik serverda bittadan ishlaydi."""
+    host = (urlsplit(url).hostname or "").lower()
+    if config.MAX_CONCURRENT == 1 and host.endswith(("youtube.com", "youtu.be")):
+        return _youtube_lock
+    return nullcontext()
 
 
 class TooBigError(Exception):
@@ -35,8 +47,7 @@ def base_opts(url: str) -> dict:
     }
     if config.FFMPEG:
         opts["ffmpeg_location"] = config.FFMPEG
-    # YouTube uchun: serverda deno, Mac'da node
-    opts["js_runtimes"] = {"deno": {}, "node": {}}
+    opts["js_runtimes"] = {"node": {}}  # YouTube uchun
     if config.COOKIES_FILE and Path(config.COOKIES_FILE).is_file():
         opts["cookiefile"] = config.COOKIES_FILE
     return opts
@@ -51,7 +62,7 @@ def first_entry(info: dict | None) -> dict:
 
 
 def fetch_info(url: str) -> dict:
-    with yt_dlp.YoutubeDL(base_opts(url)) as ydl:
+    with memory_guard(url), yt_dlp.YoutubeDL(base_opts(url)) as ydl:
         return first_entry(ydl.extract_info(url, download=False))
 
 
@@ -156,7 +167,7 @@ def download_media(
         opts["postprocessor_args"] = {"merger": ["-movflags", "+faststart"]}
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with memory_guard(url), yt_dlp.YoutubeDL(opts) as ydl:
             info = first_entry(ydl.extract_info(url, download=True))
     except Exception:
         if cancel.is_set():

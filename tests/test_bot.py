@@ -1,3 +1,4 @@
+import tempfile
 import re
 import unittest
 from pathlib import Path
@@ -99,6 +100,15 @@ class GalleryTest(unittest.TestCase):
     def test_youtube_bot_check_is_not_called_private(self):
         error = Exception("Sign in to confirm you’re not a bot. Use --cookies")
         self.assertEqual(texts.error_key(error), "blocked")
+
+    def test_cookie_summary_never_prints_values(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "cookies.txt"
+            f.write_text("#HttpOnly_.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tSECRET123\n")
+            text = config.cookie_summary(str(f))
+        self.assertIn("instagram.com: 1 ta, login bor", text)
+        self.assertIn("youtube.com: 0 ta, login YO'Q", text)
+        self.assertNotIn("SECRET123", text)
 
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])

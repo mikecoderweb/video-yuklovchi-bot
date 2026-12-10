@@ -3,6 +3,7 @@ import hashlib
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -79,4 +80,23 @@ def writable_cookies(path: str, folder: Path) -> str:
 
 
 COOKIES_FILE = writable_cookies(COOKIES_FILE, DATA_DIR)
+
+
+def cookie_summary(path: str) -> str:
+    """Logga: qaysi saytga login bor. Cookie qiymatlari hech qachon yozilmaydi."""
+    if not path or not Path(path).is_file():
+        return "cookies.txt yo'q"
+    now = time.time()
+    found = {}  # (sayt, cookie nomi) -> muddati o'tmaganmi
+    for line in Path(path).read_text(errors="ignore").splitlines():
+        parts = line.removeprefix("#HttpOnly_").split("\t")
+        if len(parts) == 7:
+            expires = int(parts[4]) if parts[4].isdigit() else 0
+            found[(parts[0].lstrip(".").removeprefix("www."), parts[5])] = not expires or expires > now
+    result = []
+    for site, needed in (("instagram.com", ("sessionid",)), ("youtube.com", ("LOGIN_INFO", "__Secure-3PSID"))):
+        count = sum(1 for domain, _ in found if domain == site)
+        missing = [name for name in needed if not found.get((site, name))]
+        result.append(f"{site}: {count} ta, " + (f"login YO'Q ({', '.join(missing)})" if missing else "login bor"))
+    return "cookies.txt | " + " | ".join(result)
 QUALITIES = [1080, 720, 480, 360]

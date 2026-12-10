@@ -125,6 +125,7 @@ async def main():
     dp = make_dispatcher()
     username = await setup_bot(bot)
     log.info("Bot ishga tushdi: %s", username)
+    log.info(config.cookie_summary(config.COOKIES_FILE))
     data = {"storage": Storage(config.DB_PATH), "bot_username": username}
     if config.WEBHOOK_URL:
         await serve_webhook(bot, dp, **data)

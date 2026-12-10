@@ -8,7 +8,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.types import BotCommand, ErrorEvent
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
@@ -63,11 +63,19 @@ def make_bot() -> Bot:
 
 
 async def set_webhook(bot: Bot, dp: Dispatcher, base_url: str) -> None:
-    await bot.set_webhook(
-        base_url + config.WEBHOOK_PATH,
-        secret_token=config.WEBHOOK_SECRET,
-        allowed_updates=dp.resolve_used_update_types(),
-    )
+    for attempt in range(5):
+        try:
+            await bot.set_webhook(
+                base_url + config.WEBHOOK_PATH,
+                secret_token=config.WEBHOOK_SECRET,
+                allowed_updates=dp.resolve_used_update_types(),
+            )
+            return
+        except TelegramRetryAfter as e:
+            # tez-tez qayta ishga tushganda Telegram biroz kutishni so'raydi
+            if attempt == 4:
+                raise
+            await asyncio.sleep(e.retry_after + 1)
 
 
 def make_web_app(bot: Bot, dp: Dispatcher, **data) -> web.Application:

@@ -29,6 +29,10 @@ def known_platform(url: str) -> str | None:
     return None
 
 
+def is_youtube(url: str) -> bool:
+    return "YouTube" in (known_platform(url) or "")
+
+
 def platform_name(url: str) -> str:
     return known_platform(url) or "🌐 " + (urlsplit(url).hostname or "Havola").removeprefix("www.")
 

@@ -124,6 +124,11 @@ class GalleryTest(unittest.TestCase):
                 downloader.fetch_info("https://youtu.be/x")
         self.assertEqual(call.call_count, 1)
 
+    def test_youtube_links_are_recognised(self):
+        self.assertTrue(security.is_youtube("https://youtu.be/x"))
+        self.assertTrue(security.is_youtube("https://m.youtube.com/watch?v=x"))
+        self.assertFalse(security.is_youtube("https://www.tiktok.com/@a/video/1"))
+
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])
 

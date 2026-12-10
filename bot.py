@@ -27,9 +27,9 @@ COMMANDS = {
     "en": ("Start", "How to use", "Choose language", "About"),
 }
 DESCRIPTIONS = {
-    "uz": "📥 Instagram, TikTok, YouTube va boshqa saytlardan video, rasm va MP3 yuklab beraman.",
-    "ru": "📥 Скачиваю видео, фото и MP3 из Instagram, TikTok, YouTube и других сайтов.",
-    "en": "📥 I download video, photos and MP3 from Instagram, TikTok, YouTube and more.",
+    "uz": "📥 Instagram, TikTok, Facebook va boshqa saytlardan video, rasm va MP3 yuklab beraman.",
+    "ru": "📥 Скачиваю видео, фото и MP3 из Instagram, TikTok, Facebook и других сайтов.",
+    "en": "📥 I download video, photos and MP3 from Instagram, TikTok, Facebook and more.",
 }
 
 

@@ -35,8 +35,8 @@ def base_opts(url: str) -> dict:
     }
     if config.FFMPEG:
         opts["ffmpeg_location"] = config.FFMPEG
-    if shutil.which("node"):
-        opts["js_runtimes"] = {"node": {}}  # YouTube uchun
+    # YouTube uchun: serverda deno, Mac'da node
+    opts["js_runtimes"] = {"deno": {}, "node": {}}
     if config.COOKIES_FILE and Path(config.COOKIES_FILE).is_file():
         opts["cookiefile"] = config.COOKIES_FILE
     return opts

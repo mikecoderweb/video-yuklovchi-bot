@@ -1,9 +1,12 @@
 FROM python:3.13-slim
 
-# nodejs: YouTube uchun, ffmpeg: birlashtirish va MP3
+# ffmpeg: birlashtirish va MP3
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg nodejs \
+    && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
+
+# deno: YouTube uchun (Debian'dagi nodejs 20 eskirgan, yt-dlp 22+ talab qiladi)
+COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
 WORKDIR /app
 COPY requirements.txt .

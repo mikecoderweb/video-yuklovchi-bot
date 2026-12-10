@@ -4,3 +4,4 @@ gallery-dl
 python-dotenv
 imageio-ffmpeg
 certifi
+psycopg[binary]

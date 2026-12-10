@@ -66,6 +66,7 @@ ASSETS = BASE_DIR / "assets"
 DATA_DIR = Path(os.getenv("DATA_DIR", "").strip() or ("/tmp" if SERVERLESS else BASE_DIR))
 DOWNLOAD_DIR = DATA_DIR / "downloads"
 DB_PATH = DATA_DIR / "bot.db"
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()  # Postgres (Neon)
 
 
 def writable_cookies(path: str, folder: Path) -> str:

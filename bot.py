@@ -17,7 +17,7 @@ from videobot import admin, config
 from videobot.access import AccessMiddleware
 from videobot.handlers import router
 from videobot.notify import notify_admin
-from videobot.storage import Storage
+from videobot.storage import open_storage
 
 log = logging.getLogger("video_bot")
 
@@ -134,7 +134,7 @@ async def main():
     username = await setup_bot(bot)
     log.info("Bot ishga tushdi: %s", username)
     log.info(config.cookie_summary(config.COOKIES_FILE))
-    data = {"storage": Storage(config.DB_PATH), "bot_username": username}
+    data = {"storage": open_storage(config.DB_PATH, config.DATABASE_URL), "bot_username": username}
     if config.WEBHOOK_URL:
         await serve_webhook(bot, dp, **data)
     else:

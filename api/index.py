@@ -13,7 +13,7 @@ from aiogram.types import Update  # noqa: E402
 
 from bot import make_bot, make_dispatcher  # noqa: E402
 from videobot import config  # noqa: E402
-from videobot.storage import Storage  # noqa: E402
+from videobot.storage import open_storage  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 log = logging.getLogger("vercel")
@@ -22,7 +22,7 @@ TIME_LIMIT = 280  # Vercel funksiyani 300 soniyada o'chiradi
 
 config.DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 dp = make_dispatcher()
-storage = Storage(config.DB_PATH)
+storage = open_storage(config.DB_PATH, config.DATABASE_URL)
 # javob kechiksa Telegram shu update'ni qayta yuboradi
 seen: deque[int] = deque(maxlen=500)
 bot_username = ""

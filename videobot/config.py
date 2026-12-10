@@ -42,7 +42,9 @@ MAX_FILE_MB = _int("MAX_FILE_MB", 50)
 MAX_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_CONCURRENT = _int("MAX_CONCURRENT", 3)
 MAX_DURATION_MIN = _int("MAX_DURATION_MIN", 60)
-COOKIES_FILE = os.getenv("COOKIES_FILE", "").strip()
+# Render'da Secret File nomi cookies.txt bo'lsa, COOKIES_FILE yozish shart emas
+_SECRET_COOKIES = Path("/etc/secrets/cookies.txt")
+COOKIES_FILE = os.getenv("COOKIES_FILE", "").strip() or (str(_SECRET_COOKIES) if _SECRET_COOKIES.is_file() else "")
 DAILY_LIMIT = _int("DAILY_LIMIT", 30)  # 0 = cheksiz
 REQUIRED_CHANNEL = os.getenv("REQUIRED_CHANNEL", "").strip()  # @kanal
 AUDD_TOKEN = os.getenv("AUDD_TOKEN", "").strip()

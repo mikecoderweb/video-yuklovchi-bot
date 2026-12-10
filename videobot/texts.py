@@ -87,6 +87,11 @@ _T = {
         "🔒 <b>Закрытый контент</b> или требуется вход.",
         "🔒 <b>Private content</b> or login required.",
     ),
+    "ig_login": (
+        "🔒 <b>Instagram buni bermadi.</b> Akkaunt yopiq, story muddati o'tgan yoki botda Instagram login sozlanmagan.",
+        "🔒 <b>Instagram не отдал этот файл.</b> Аккаунт закрыт, история истекла или в боте не настроен вход в Instagram.",
+        "🔒 <b>Instagram refused.</b> The account is private, the story expired, or Instagram login is not set up in the bot.",
+    ),
     "unsupported": ("❌ Bu sayt qo'llab-quvvatlanmaydi.", "❌ Этот сайт не поддерживается.", "❌ This site is not supported."),
     "failed": (
         "❌ <b>Yuklab bo'lmadi.</b> Keyinroq urinib ko'ring.",
@@ -149,7 +154,7 @@ def progress_bar(pct: float, width: int = 12) -> str:
 
 def error_key(error: Exception) -> str:
     msg = str(error).lower()
-    if any(w in msg for w in ("login", "private", "cookies", "sign in")):
+    if any(w in msg for w in ("login", "private", "cookies", "sign in", "401 unauthorized")):
         return "private"
     if "unsupported url" in msg or "no suitable extractor" in msg:
         return "unsupported"

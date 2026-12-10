@@ -214,10 +214,16 @@ async def on_link(m: Message, storage: Storage, bot: Bot, lang: str, bot_usernam
         if not await asyncio.to_thread(is_safe_url, url):
             await wait.edit_text(t(lang, "bad_url"))
             return
-        if gallery.is_gallery_url(url) and await send_gallery(m, url, bot_username):
-            storage.log_download(user, site_of(url))
-            await safe_delete(wait)
-            return
+        if gallery.is_gallery_url(url):
+            if await send_gallery(m, url, bot_username):
+                storage.log_download(user, site_of(url))
+                await safe_delete(wait)
+                return
+            # story'ni yt-dlp ham login'siz ocholmaydi
+            if gallery.is_story_url(url):
+                await wait.edit_text(t(lang, "ig_login"))
+                await notify_admin(bot, "Instagram story ochilmadi", "cookies.txt yo'q yoki eskirgan")
+                return
         await show_card(m, wait, url, bot, lang)
     finally:
         busy_users.discard(user)
@@ -268,7 +274,9 @@ async def show_card(m: Message, wait: Message, url: str, bot: Bot, lang: str):
     except Exception as e:
         log.warning("fetch_info: %s", e)
         key = texts.error_key(e)
-        if key == "failed":
+        if site_of(url).endswith("instagram.com") and key in ("private", "failed"):
+            key = "ig_login"
+        if key in ("failed", "ig_login"):
             await notify_admin(bot, f"Havola ochilmadi: {site_of(url)}", f"{url}\n{e!r}")
         await wait.edit_text(t(lang, key))
         return

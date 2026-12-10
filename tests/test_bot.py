@@ -82,6 +82,20 @@ class GalleryTest(unittest.TestCase):
         self.assertFalse(gallery.is_gallery_url("https://www.instagram.com/reel/abc/"))
         self.assertFalse(gallery.is_gallery_url("https://evil.test/p/abc"))
 
+    def test_instagram_stories(self):
+        self.assertTrue(gallery.is_story_url("https://www.instagram.com/stories/user/123/"))
+        self.assertTrue(gallery.is_gallery_url("https://www.instagram.com/stories/user/123/"))
+        self.assertFalse(gallery.is_story_url("https://evil.test/stories/user/123/"))
+
+    def test_embed_picks_largest_photo(self):
+        page = (
+            '<div data-media-type="GraphImage"><img class="EmbeddedMediaImage" src="https://a.fbcdn.net/s.jpg" '
+            'srcset="https://a.fbcdn.net/s.jpg?x=1&amp;y=2 640w,https://a.fbcdn.net/l.jpg?x=1&amp;y=2 1080w">'
+        )
+        self.assertEqual(gallery.parse_embed(page), "https://a.fbcdn.net/l.jpg?x=1&y=2")
+        self.assertIsNone(gallery.parse_embed(page.replace("GraphImage", "GraphSidecar")))
+        self.assertIsNone(gallery.parse_embed(page.replace("a.fbcdn.net", "evil.test")))
+
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])
 

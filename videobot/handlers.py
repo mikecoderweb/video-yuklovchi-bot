@@ -276,7 +276,7 @@ async def show_card(m: Message, wait: Message, url: str, bot: Bot, lang: str):
         key = texts.error_key(e)
         if site_of(url).endswith("instagram.com") and key in ("private", "failed"):
             key = "ig_login"
-        if key in ("failed", "ig_login"):
+        if key in ("failed", "ig_login", "blocked"):
             await notify_admin(bot, f"Havola ochilmadi: {site_of(url)}", f"{url}\n{e!r}")
         await wait.edit_text(t(lang, key))
         return

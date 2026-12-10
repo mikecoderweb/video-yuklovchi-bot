@@ -92,6 +92,11 @@ _T = {
         "🔒 <b>Instagram не отдал этот файл.</b> Аккаунт закрыт, история истекла или в боте не настроен вход в Instagram.",
         "🔒 <b>Instagram refused.</b> The account is private, the story expired, or Instagram login is not set up in the bot.",
     ),
+    "blocked": (
+        "🚧 <b>YouTube hozircha serverimizni bloklayapti.</b> Birozdan keyin urinib ko'ring.",
+        "🚧 <b>YouTube временно блокирует наш сервер.</b> Попробуйте позже.",
+        "🚧 <b>YouTube is blocking our server right now.</b> Try again later.",
+    ),
     "unsupported": ("❌ Bu sayt qo'llab-quvvatlanmaydi.", "❌ Этот сайт не поддерживается.", "❌ This site is not supported."),
     "failed": (
         "❌ <b>Yuklab bo'lmadi.</b> Keyinroq urinib ko'ring.",
@@ -154,6 +159,9 @@ def progress_bar(pct: float, width: int = 12) -> str:
 
 def error_key(error: Exception) -> str:
     msg = str(error).lower()
+    # "Sign in to confirm you're not a bot": video yopiq emas, server IP bloklangan
+    if "not a bot" in msg:
+        return "blocked"
     if any(w in msg for w in ("login", "private", "cookies", "sign in", "401 unauthorized")):
         return "private"
     if "unsupported url" in msg or "no suitable extractor" in msg:

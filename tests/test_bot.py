@@ -96,6 +96,10 @@ class GalleryTest(unittest.TestCase):
         self.assertIsNone(gallery.parse_embed(page.replace("GraphImage", "GraphSidecar")))
         self.assertIsNone(gallery.parse_embed(page.replace("a.fbcdn.net", "evil.test")))
 
+    def test_youtube_bot_check_is_not_called_private(self):
+        error = Exception("Sign in to confirm you’re not a bot. Use --cookies")
+        self.assertEqual(texts.error_key(error), "blocked")
+
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])
 

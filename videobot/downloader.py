@@ -66,6 +66,17 @@ YOUTUBE_CLIENTS = (None, ["tv_downgraded", "web_safari"], ["mweb", "web_embedded
 
 
 def extract(url: str, opts: dict, download: bool) -> dict:
+    """Facebook cookie bilan ochilmasa, cookie'siz ham sinaladi (ochiq videolar)."""
+    host = (urlsplit(url).hostname or "").lower()
+    try:
+        return _extract(url, opts, download)
+    except yt_dlp.utils.DownloadError:
+        if "cookiefile" not in opts or not host.endswith(("facebook.com", "fb.watch")):
+            raise
+    return _extract(url, {k: v for k, v in opts.items() if k != "cookiefile"}, download)
+
+
+def _extract(url: str, opts: dict, download: bool) -> dict:
     for i, clients in enumerate(YOUTUBE_CLIENTS):
         attempt = dict(opts)
         if clients:

@@ -11,8 +11,9 @@ COPY --from=node:22-trixie-slim /usr/local/bin/node /usr/local/bin/node
 ENV NODE_OPTIONS="--max-old-space-size=160 --max-semi-space-size=1"
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# deps-version.txt haftada o'zgaradi: shunda pip eski qatlamni ishlatmay, yangisini o'rnatadi
+COPY requirements.txt deps-version.txt ./
+RUN pip install --no-cache-dir -U -r requirements.txt
 
 COPY bot.py ./
 COPY videobot ./videobot

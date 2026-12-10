@@ -1,6 +1,7 @@
 *
 !bot.py
 !requirements.txt
+!deps-version.txt
 !videobot/**
 !assets/**
 **/__pycache__

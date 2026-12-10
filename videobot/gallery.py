@@ -1,5 +1,6 @@
 """Rasm postlari va karusellar (gallery-dl)."""
 import asyncio
+import os
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -39,7 +40,9 @@ def command(url: str, workdir: Path) -> list[str]:
 async def download_gallery(url: str, workdir: Path) -> list[Path]:
     """Yuklangan fayllar; hech narsa chiqmasa RuntimeError."""
     proc = await asyncio.create_subprocess_exec(
-        *command(url, workdir), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+        *command(url, workdir), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        # Vercel paketlarni sys.path orqali ulaydi: bola jarayon ham ko'rsin
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))},
     )
     try:
         _, err = await asyncio.wait_for(proc.communicate(), timeout=180)

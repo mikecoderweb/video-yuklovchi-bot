@@ -1,4 +1,5 @@
 """Sozlamalar: .env faylidan o'qiladi."""
+import hashlib
 import os
 import shutil
 import sys
@@ -23,6 +24,12 @@ def find_ffmpeg() -> str | None:
         Path(sys.prefix) / "bin" / "ffmpeg",
         BASE_DIR / "node_modules" / "ffmpeg-static" / "ffmpeg",
     ]
+    try:
+        import imageio_ffmpeg  # Vercel: tizimda ffmpeg yo'q, paket ichidagisi ishlatiladi
+
+        candidates.append(imageio_ffmpeg.get_ffmpeg_exe())
+    except (ImportError, RuntimeError):
+        pass
     for c in candidates:
         if c and Path(c).is_file() and os.access(c, os.X_OK):
             return str(c)
@@ -43,8 +50,31 @@ BOT_API_URL = os.getenv("BOT_API_URL", "").strip()  # Local Bot API server
 BOT_API_LOCAL_FILES = _int("BOT_API_LOCAL_FILES", 0) == 1
 FFMPEG = find_ffmpeg()
 
+# Webhook: Render o'zi RENDER_EXTERNAL_URL beradi. Bo'sh bo'lsa polling ishlaydi.
+SERVERLESS = bool(os.getenv("VERCEL"))
+WEBHOOK_URL = (os.getenv("WEBHOOK_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+WEBHOOK_PATH = "/webhook"
+# faqat Telegram so'rov yubora olishi uchun; berilmasa tokendan hosil qilinadi
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip() or hashlib.sha256(f"webhook:{BOT_TOKEN}".encode()).hexdigest()
+PORT = _int("PORT", 8080)
+
 ASSETS = BASE_DIR / "assets"
-DATA_DIR = Path(os.getenv("DATA_DIR", "").strip() or BASE_DIR)
+# Vercel'da faqat /tmp ga yozish mumkin
+DATA_DIR = Path(os.getenv("DATA_DIR", "").strip() or ("/tmp" if SERVERLESS else BASE_DIR))
 DOWNLOAD_DIR = DATA_DIR / "downloads"
 DB_PATH = DATA_DIR / "bot.db"
+
+
+def writable_cookies(path: str, folder: Path) -> str:
+    """yt-dlp cookie faylini qayta yozadi, Render'dagi Secret File esa faqat o'qiladi."""
+    source = Path(path)
+    if not path or not source.is_file() or os.access(source, os.W_OK):
+        return path
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "cookies.txt"
+    shutil.copyfile(source, target)
+    return str(target)
+
+
+COOKIES_FILE = writable_cookies(COOKIES_FILE, DATA_DIR)
 QUALITIES = [1080, 720, 480, 360]

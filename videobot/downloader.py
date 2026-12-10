@@ -55,6 +55,21 @@ def fetch_info(url: str) -> dict:
         return first_entry(ydl.extract_info(url, download=False))
 
 
+def search_music(query: str, limit: int = 6) -> list[dict]:
+    """YouTube'dan nom bo'yicha: [{'id', 'title', 'duration'}]. Uzun va jonli videolar tashlanadi."""
+    opts = base_opts("https://www.youtube.com/")
+    del opts["noplaylist"], opts["playlist_items"]
+    opts["extract_flat"] = True
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"ytsearch{limit * 2}:{query}", download=False)
+    found = [
+        {"id": e["id"], "title": e.get("title") or "?", "duration": e["duration"]}
+        for e in info.get("entries") or []
+        if e and e.get("id") and e.get("duration") and e["duration"] <= config.MAX_DURATION_MIN * 60
+    ]
+    return found[:limit]
+
+
 def resolution(f: dict) -> int:
     """Sifat = qisqa tomon. Vertikal 1080x1920 video ham 1080p."""
     sides = [s for s in (f.get("width"), f.get("height")) if s]

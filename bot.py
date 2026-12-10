@@ -10,6 +10,8 @@ from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, ErrorEvent
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
 
 from videobot import admin, config
 from videobot.access import AccessMiddleware
@@ -52,6 +54,46 @@ def make_dispatcher() -> Dispatcher:
     return dp
 
 
+def make_bot() -> Bot:
+    return Bot(
+        token=config.BOT_TOKEN,
+        session=make_session(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+
+
+async def set_webhook(bot: Bot, dp: Dispatcher, base_url: str) -> None:
+    await bot.set_webhook(
+        base_url + config.WEBHOOK_PATH,
+        secret_token=config.WEBHOOK_SECRET,
+        allowed_updates=dp.resolve_used_update_types(),
+    )
+
+
+def make_web_app(bot: Bot, dp: Dispatcher, **data) -> web.Application:
+    app = web.Application()
+
+    async def health(_):
+        return web.Response(text="ok")
+
+    app.router.add_get("/", health)
+    SimpleRequestHandler(dp, bot, secret_token=config.WEBHOOK_SECRET, **data).register(app, path=config.WEBHOOK_PATH)
+    setup_application(app, dp, bot=bot)
+    return app
+
+
+async def serve_webhook(bot: Bot, dp: Dispatcher, **data) -> None:
+    runner = web.AppRunner(make_web_app(bot, dp, **data))
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "0.0.0.0", config.PORT).start()
+        await set_webhook(bot, dp, config.WEBHOOK_URL)
+        log.info("Webhook: %s (port %s)", config.WEBHOOK_URL, config.PORT)
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
+
+
 async def setup_bot(bot: Bot) -> str:
     me = await bot.get_me()
     try:
@@ -79,15 +121,15 @@ async def main():
     shutil.rmtree(config.DOWNLOAD_DIR, ignore_errors=True)
     config.DOWNLOAD_DIR.mkdir(parents=True)
 
-    bot = Bot(
-        token=config.BOT_TOKEN,
-        session=make_session(),
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
+    bot = make_bot()
     dp = make_dispatcher()
     username = await setup_bot(bot)
     log.info("Bot ishga tushdi: %s", username)
-    await dp.start_polling(bot, storage=Storage(config.DB_PATH), bot_username=username)
+    data = {"storage": Storage(config.DB_PATH), "bot_username": username}
+    if config.WEBHOOK_URL:
+        await serve_webhook(bot, dp, **data)
+    else:
+        await dp.start_polling(bot, **data)
 
 
 if __name__ == "__main__":

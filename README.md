@@ -15,6 +15,40 @@ python bot.py
 
 Testlar: `python -m unittest -v`
 
+## Render'ga joylash (bepul)
+
+1. Loyihani GitHub'ga yuklang (`.env` yuklanmaydi).
+2. render.com → **New → Blueprint** → repo'ni tanlang (`render.yaml` o'qiladi).
+3. `BOT_TOKEN` va `ADMIN_ID` ni kiriting → **Apply**.
+
+Render manzilni o'zi beradi va bot webhookni o'zi ulaydi. Bepul rejada 15 daqiqa
+jimlikdan keyin servis uxlaydi: birinchi javob 1 daqiqagacha kechikadi.
+
+## Vercel'ga joylash
+
+```bash
+npx vercel login
+npx vercel link
+npx vercel env add BOT_TOKEN production
+npx vercel env add ADMIN_ID production
+npx vercel deploy --prod
+python scripts/webhook.py https://LOYIHA.vercel.app   # bir marta
+```
+
+Vercel cheklovlari:
+- bitta so'rov 5 daqiqadan oshmaydi, uzun videolar uzilib qoladi;
+- yuklash paytidagi "To'xtatish" tugmasi ishlamasligi mumkin;
+- statistika, til, bloklash va kunlik limit saqlanmaydi.
+
+Bot uchun Render yaxshiroq mos keladi.
+
+## Webhook haqida
+
+Bitta token bir vaqtda faqat bitta joyda ishlaydi: Render **yoki** Vercel **yoki**
+Mac. Mac'da qayta ishlatish uchun avval: `python scripts/webhook.py off`.
+Render va Vercel bepul rejalarida `bot.db` qayta joylashda o'chadi. YouTube
+server IP manzillarini ko'pincha bloklaydi.
+
 ## Serverga joylash (Linux VPS, Docker)
 
 ```bash

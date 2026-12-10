@@ -74,6 +74,10 @@ async def on_broadcast(c: CallbackQuery, storage: Storage, bot: Bot):
         await c.message.edit_text("Oldingi tarqatish hali tugamagan.")
         return
     await c.message.edit_text("📨 Yuborilmoqda...")
+    if config.SERVERLESS:
+        # javob qaytgach funksiya to'xtaydi, fon vazifasi yo'qoladi
+        await broadcast(bot, c.message.chat.id, int(arg), storage.user_ids())
+        return
     task = asyncio.create_task(broadcast(bot, c.message.chat.id, int(arg), storage.user_ids()))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)

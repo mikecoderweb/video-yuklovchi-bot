@@ -65,6 +65,29 @@ def remember(token: str, req: Request) -> None:
         pending.popitem(last=False)
 
 
+def restore_request(card: Message, token: str, lang: str) -> Request | None:
+    """Xotirada yo'q so'rovni (qayta ishga tushish, Vercel) kartochkaning o'zidan tiklaydi.
+
+    Kartochka havola yozilgan xabarga reply, sifatlar esa tugmalarda turadi.
+    """
+    source = getattr(card, "reply_to_message", None)
+    markup = getattr(card, "reply_markup", None)
+    if not source or not source.from_user or not markup:
+        return None
+    found = URL_RE.search(source.text or source.caption or "")
+    data = [b.callback_data or "" for row in markup.inline_keyboard for b in row]
+    # faqat shu tokenli format tugmalari bor kartochka tiklanadi
+    if not found or f"dl:a:{token}" not in data:
+        return None
+    url = found.group(0).rstrip(".,;:!?)")
+    qualities = [q for q in config.QUALITIES if f"dl:{q}:{token}" in data]
+    head, sep, _ = card.html_text.partition(t(lang, "choose_format"))
+    return Request(
+        user=source.from_user.id, url=url, key=url, caption=head + sep,
+        qualities=qualities, sizes={}, lang=lang, site=site_of(url),
+    )
+
+
 def format_keyboard(token: str, req: Request) -> InlineKeyboardMarkup:
     icons = {1080: "🔥", 720: "🎬", 480: "📺", 360: "📱"}
     kb = InlineKeyboardBuilder()
@@ -300,7 +323,7 @@ async def show_card(m: Message, wait: Message, url: str, bot: Bot, lang: str):
 @router.callback_query(F.data.startswith("cancel:"))
 async def on_cancel(c: CallbackQuery, lang: str):
     token = c.data.split(":", 1)[1]
-    req = running.get(token) or pending.get(token)
+    req = running.get(token) or pending.get(token) or restore_request(c.message, token, lang)
     if req and req.user != c.from_user.id:
         await safe_answer(c, t(lang, "not_yours"), alert=True)
         return
@@ -317,6 +340,10 @@ async def on_cancel(c: CallbackQuery, lang: str):
 async def on_download(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, bot_username: str):
     _, kind, token = c.data.split(":", 2)
     req = pending.get(token)
+    if not req and token not in running:
+        req = restore_request(c.message, token, lang)
+        if req and not await asyncio.to_thread(is_safe_url, req.url):
+            req = None
     if not req:
         await safe_answer(c, t(lang, "expired"), alert=True)
         return
@@ -330,7 +357,7 @@ async def on_download(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, b
         await safe_answer(c, t(lang, "limit", n=config.DAILY_LIMIT), alert=True)
         return
 
-    pending.pop(token)
+    pending.pop(token, None)
     req.lang = lang
     busy_users.add(req.user)
     running[token] = req
@@ -513,6 +540,90 @@ async def on_song(c: CallbackQuery, storage: Storage, bot: Bot, lang: str):
     finally:
         busy_users.discard(user)
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+@router.message(Command("id"))
+async def cmd_id(m: Message):
+    await m.answer(f"🆔 <code>{m.from_user.id}</code>")
+
+
+# ---------------------------------------------------------------- nom bilan qidirish
+@router.message(F.chat.type == ChatType.PRIVATE, F.text, ~F.text.startswith("/"))
+async def on_search(m: Message, storage: Storage, lang: str):
+    user = m.from_user.id
+    storage.add_user(user)
+    query = " ".join(m.text.split())[:100]
+    if len(query) < 2:
+        await m.answer(t(lang, "send_link"))
+        return
+    if user in busy_users:
+        await m.reply(t(lang, "wait_prev"))
+        return
+    busy_users.add(user)
+    try:
+        wait = await m.reply(t(lang, "song_wait"))
+        try:
+            async with probe_slots:
+                found = await asyncio.wait_for(asyncio.to_thread(downloader.search_music, query), timeout=60)
+        except Exception as e:
+            log.warning("Qidiruv (%s): %s", query, e)
+            await wait.edit_text(t(lang, "failed"))
+            return
+        if not found:
+            await wait.edit_text(t(lang, "song_none"))
+            return
+        kb = InlineKeyboardBuilder()
+        for item in found:
+            label = f"{texts.fmt_duration(item['duration'])} · {item['title']}"
+            kb.button(text=label[:60], callback_data=f"pick:{item['id']}")
+        kb.adjust(1)
+        await wait.edit_text(t(lang, "search_results", q=texts.clip(query, 100)), reply_markup=kb.as_markup())
+    finally:
+        busy_users.discard(user)
+
+
+@router.callback_query(F.data.regexp(r"^pick:[\w-]{11}$"))
+async def on_pick(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, bot_username: str):
+    user = c.from_user.id
+    if user in busy_users:
+        await safe_answer(c, t(lang, "wait_prev"), alert=True)
+        return
+    if over_limit(storage, user):
+        await safe_answer(c, t(lang, "limit", n=config.DAILY_LIMIT), alert=True)
+        return
+    video_id = c.data.split(":", 1)[1]
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    cache_key = f"Youtube:{video_id}|mp3"
+    token = uuid.uuid4().hex[:12]
+    req = Request(user, url, f"Youtube:{video_id}", "", [], {}, lang=lang, site="youtube.com")
+    busy_users.add(user)
+    running[token] = req
+    card = None
+    try:
+        await safe_answer(c)
+        # natijalar ro'yxati joyida qoladi: boshqa qo'shiqni ham tanlash mumkin
+        card = await c.message.answer(t(lang, "downloading", what="🎵 MP3"))
+        if await send_cached(card, storage, cache_key, lang):
+            await safe_delete(card)
+        else:
+            await download_and_send(card, token, req, None, storage, cache_key, bot_username)
+        storage.log_download(user, req.site)
+    except Exception as e:
+        if isinstance(e, downloader.CancelledByUser):
+            note = t(lang, "stopped")
+        elif isinstance(e, downloader.TooBigError):
+            note = texts.too_big(lang)
+        else:
+            log.warning("Yuklashda xato (%s)", url, exc_info=True)
+            key = texts.error_key(e)
+            note = t(lang, key)
+            if key == "failed":
+                await notify_admin(bot, "Yuklashda xato: youtube.com", f"{url}\n{e!r}")
+        if card:
+            await safe_edit(card, note)
+    finally:
+        running.pop(token, None)
+        busy_users.discard(user)
 
 
 @router.message(F.chat.type == ChatType.PRIVATE)

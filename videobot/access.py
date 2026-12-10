@@ -40,8 +40,10 @@ def subscribe_keyboard(lang: str) -> InlineKeyboardMarkup:
 
 def needs_subscription(event: Message | CallbackQuery) -> bool:
     if isinstance(event, CallbackQuery):
-        return (event.data or "").startswith(("dl:", "song"))
-    return "http" in (event.text or event.caption or "")
+        return (event.data or "").startswith(("dl:", "song", "pick:"))
+    text = event.text or event.caption or ""
+    # havola yoki shaxsiy chatdagi qidiruv so'zi
+    return "http" in text or (event.chat.type == "private" and bool(text) and not text.startswith("/"))
 
 
 class AccessMiddleware(BaseMiddleware):

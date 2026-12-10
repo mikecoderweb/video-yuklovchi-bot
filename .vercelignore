@@ -1,0 +1,13 @@
+.env
+.venv
+node_modules
+package.json
+package-lock.json
+_backup
+downloads
+tests
+*.db
+cookies.txt
+Dockerfile
+docker-compose.yml
+render.yaml

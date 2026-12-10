@@ -1,3 +1,6 @@
+from unittest import mock
+
+import yt_dlp
 import tempfile
 import re
 import unittest
@@ -109,6 +112,17 @@ class GalleryTest(unittest.TestCase):
         self.assertIn("instagram.com: 1 ta, login bor", text)
         self.assertIn("youtube.com: 0 ta, login YO'Q", text)
         self.assertNotIn("SECRET123", text)
+
+    def test_youtube_reload_error_is_retried(self):
+        reload = yt_dlp.utils.DownloadError("The page needs to be reloaded.")
+        with mock.patch.object(yt_dlp.YoutubeDL, "extract_info", side_effect=[reload, {"id": "x"}]) as call:
+            self.assertEqual(downloader.fetch_info("https://youtu.be/x"), {"id": "x"})
+        self.assertEqual(call.call_count, 2)
+        other = yt_dlp.utils.DownloadError("Video unavailable")
+        with mock.patch.object(yt_dlp.YoutubeDL, "extract_info", side_effect=other) as call:
+            with self.assertRaises(yt_dlp.utils.DownloadError):
+                downloader.fetch_info("https://youtu.be/x")
+        self.assertEqual(call.call_count, 1)
 
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])

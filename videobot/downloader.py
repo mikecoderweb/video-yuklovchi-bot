@@ -61,9 +61,25 @@ def first_entry(info: dict | None) -> dict:
     return info
 
 
+# None = yt-dlp o'zi tanlaydi; qolganlari YouTube "page needs to be reloaded" deganda
+YOUTUBE_CLIENTS = (None, ["tv_downgraded", "web_safari"], ["mweb", "web_embedded"], None)
+
+
+def extract(url: str, opts: dict, download: bool) -> dict:
+    for i, clients in enumerate(YOUTUBE_CLIENTS):
+        attempt = dict(opts)
+        if clients:
+            attempt["extractor_args"] = {"youtube": {"player_client": clients}}
+        try:
+            with memory_guard(url), yt_dlp.YoutubeDL(attempt) as ydl:
+                return first_entry(ydl.extract_info(url, download=download))
+        except yt_dlp.utils.DownloadError as e:
+            if "needs to be reloaded" not in str(e) or i == len(YOUTUBE_CLIENTS) - 1:
+                raise
+
+
 def fetch_info(url: str) -> dict:
-    with memory_guard(url), yt_dlp.YoutubeDL(base_opts(url)) as ydl:
-        return first_entry(ydl.extract_info(url, download=False))
+    return extract(url, base_opts(url), download=False)
 
 
 def search_music(query: str, limit: int = 6) -> list[dict]:
@@ -167,8 +183,7 @@ def download_media(
         opts["postprocessor_args"] = {"merger": ["-movflags", "+faststart"]}
 
     try:
-        with memory_guard(url), yt_dlp.YoutubeDL(opts) as ydl:
-            info = first_entry(ydl.extract_info(url, download=True))
+        info = extract(url, opts, download=True)
     except Exception:
         if cancel.is_set():
             raise CancelledByUser from None

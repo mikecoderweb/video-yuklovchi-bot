@@ -1,6 +1,7 @@
 """Admin panel: statistika, bloklash, hammaga xabar."""
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
@@ -8,7 +9,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from . import config
+from . import config, notify
 from .storage import Storage
 from .texts import clip
 
@@ -25,6 +26,9 @@ async def cmd_admin(m: Message):
     await m.answer(
         "🛠 <b>Admin panel</b>\n"
         "/stats — statistika\n"
+        "/users — oxirgi foydalanuvchilar\n"
+        "/activity — oxirgi yuklashlar\n"
+        "/feed — jonli xabarlarni yoqish/o'chirish\n"
         "/broadcast — xabarga javob (reply) qilib yozing, hammaga yuboriladi\n"
         "/block ID · /unblock ID"
     )
@@ -39,6 +43,39 @@ async def cmd_stats(m: Message, storage: Storage):
         f"📥 Yuklashlar: {s['downloads']} (24 soatda: {s['today']})\n"
         f"⚡ Keshda: {s['cached']}\n\n<b>Saytlar:</b>\n{sites}"
     )
+
+
+TASHKENT = timezone(timedelta(hours=5))
+
+
+def when(at: float | None) -> str:
+    return datetime.fromtimestamp(at, TASHKENT).strftime("%d.%m %H:%M") if at else "—"
+
+
+@router.message(Command("users"))
+async def cmd_users(m: Message, storage: Storage):
+    lines = [
+        f"{'⛔ ' if blocked else ''}{notify.who(uid, name, username)}\n"
+        f"   <code>{uid}</code> · 📥 {count} · {when(seen)}"
+        for uid, name, username, seen, blocked, count in storage.recent_users()
+    ]
+    total = storage.stats()["users"]
+    await m.answer(f"👥 <b>Foydalanuvchilar: {total}</b>\n\n" + ("\n".join(lines) or "—"))
+
+
+@router.message(Command("activity"))
+async def cmd_activity(m: Message, storage: Storage):
+    lines = [
+        f"{when(at)} · {notify.who(uid, name, username)} · {clip(site, 40)}"
+        for at, site, uid, name, username in storage.recent_downloads()
+    ]
+    await m.answer("📥 <b>Oxirgi yuklashlar</b>\n\n" + ("\n".join(lines) or "Hali yo'q"))
+
+
+@router.message(Command("feed"))
+async def cmd_feed(m: Message):
+    notify.feed_on = not notify.feed_on
+    await m.answer("🔔 Jonli xabarlar yoqildi" if notify.feed_on else "🔕 Jonli xabarlar o'chirildi")
 
 
 @router.message(Command("block", "unblock"))

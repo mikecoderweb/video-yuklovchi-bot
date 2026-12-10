@@ -27,7 +27,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from . import config, downloader, gallery, media, music, texts
 from .access import is_subscribed
-from .notify import notify_admin
+from .notify import feed, notify_admin, who
 from .security import is_safe_url, is_youtube, platform_name
 from .storage import Storage
 from .texts import t
@@ -191,6 +191,11 @@ def site_of(url: str) -> str:
     return (urlsplit(url).hostname or "?").lower().removeprefix("www.").removeprefix("m.")
 
 
+async def report_download(bot: Bot, user, site: str) -> None:
+    if user.id != config.ADMIN_ID:
+        await feed(bot, f"📥 {who(user.id, user.full_name, user.username)} yukladi: {texts.clip(site, 40)}")
+
+
 def over_limit(storage: Storage, user: int) -> bool:
     if not config.DAILY_LIMIT or user == config.ADMIN_ID:
         return False
@@ -221,6 +226,7 @@ async def on_link(m: Message, storage: Storage, bot: Bot, lang: str, bot_usernam
             if await send_gallery(m, url, bot_username):
                 storage.log_download(user, site_of(url))
                 await safe_delete(wait)
+                await report_download(bot, m.from_user, site_of(url))
                 return
             # story'ni yt-dlp ham login'siz ocholmaydi
             if gallery.is_story_url(url):
@@ -383,6 +389,7 @@ async def on_download(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, b
         else:
             await download_and_send(card, token, req, quality, storage, cache_key, bot_username)
         storage.log_download(req.user, req.site)
+        await report_download(bot, c.from_user, req.site)
     except Exception as e:
         if isinstance(e, downloader.CancelledByUser):
             note = t(lang, "stopped")

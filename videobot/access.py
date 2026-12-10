@@ -9,7 +9,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from . import config
-from .notify import notify_admin
+from .notify import feed, notify_admin, who
 from .texts import guess_lang, t
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,9 @@ class AccessMiddleware(BaseMiddleware):
         storage = data["storage"]
         if user.id != config.ADMIN_ID and storage.is_blocked(user.id):
             return None
+        if storage.touch(user.id, user.full_name, user.username) and user.id != config.ADMIN_ID:
+            total = storage.stats()["users"]
+            await feed(data["bot"], f"👤 Yangi foydalanuvchi: {who(user.id, user.full_name, user.username)}\nJami: {total}")
         lang = data["lang"] = storage.get_lang(user.id) or guess_lang(user.language_code)
         if needs_subscription(event) and not await is_subscribed(data["bot"], user.id):
             if isinstance(event, CallbackQuery):

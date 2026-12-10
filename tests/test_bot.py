@@ -1,3 +1,5 @@
+from videobot import notify
+from videobot.storage import Storage
 from unittest import mock
 
 import yt_dlp
@@ -128,6 +130,17 @@ class GalleryTest(unittest.TestCase):
         self.assertTrue(security.is_youtube("https://youtu.be/x"))
         self.assertTrue(security.is_youtube("https://m.youtube.com/watch?v=x"))
         self.assertFalse(security.is_youtube("https://www.tiktok.com/@a/video/1"))
+
+    def test_user_tracking(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Storage(Path(d) / "t.db")
+            self.assertTrue(s.touch(5, "Ali <b>", "ali"))
+            self.assertFalse(s.touch(5, "Ali <b>", "ali"))
+            s.log_download(5, "tiktok.com")
+            self.assertEqual(s.recent_users()[0][-1], 1)
+            self.assertEqual(s.recent_downloads()[0][1:], ("tiktok.com", 5, "Ali <b>", "ali"))
+            s.db.close()
+        self.assertNotIn("<b>", notify.who(5, "Ali <b>", None))
 
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])

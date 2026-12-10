@@ -21,6 +21,15 @@ class Storage:
             );
             """
         )
+        # eski bazada bu ustunlar yo'q
+        have = {r[1] for r in self.db.execute("PRAGMA table_info(users)")}
+        new_columns = (
+            ("lang", "TEXT"), ("blocked", "INTEGER NOT NULL DEFAULT 0"),
+            ("name", "TEXT"), ("username", "TEXT"), ("seen", "REAL"),
+        )
+        for column, kind in new_columns:
+            if column not in have:
+                self._run(f"ALTER TABLE users ADD COLUMN {column} {kind}")
 
     def _run(self, sql: str, *args) -> None:
         with self.db:
@@ -32,6 +41,28 @@ class Storage:
     # foydalanuvchilar
     def add_user(self, user_id: int) -> None:
         self._run("INSERT OR IGNORE INTO users (id) VALUES (?)", user_id)
+
+    def touch(self, user_id: int, name: str, username: str | None) -> bool:
+        """Ism va oxirgi faollikni yozadi. True: bu odam birinchi marta keldi."""
+        new = not self._one("SELECT 1 FROM users WHERE id=?", user_id)
+        self.add_user(user_id)
+        self._run("UPDATE users SET name=?, username=?, seen=? WHERE id=?", name, username, time.time(), user_id)
+        return new
+
+    def recent_users(self, limit: int = 20) -> list[tuple]:
+        """(id, ism, username, oxirgi faollik, bloklangan, yuklashlar soni)"""
+        return self.db.execute(
+            "SELECT id, name, username, seen, blocked,"
+            " (SELECT COUNT(*) FROM downloads d WHERE d.user_id=users.id)"
+            " FROM users ORDER BY seen DESC LIMIT ?", (limit,)
+        ).fetchall()
+
+    def recent_downloads(self, limit: int = 20) -> list[tuple]:
+        """(vaqt, sayt, id, ism, username)"""
+        return self.db.execute(
+            "SELECT d.at, d.site, d.user_id, u.name, u.username FROM downloads d"
+            " LEFT JOIN users u ON u.id=d.user_id ORDER BY d.at DESC LIMIT ?", (limit,)
+        ).fetchall()
 
     def user_ids(self) -> list[int]:
         return [r[0] for r in self.db.execute("SELECT id FROM users WHERE blocked=0")]

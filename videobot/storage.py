@@ -19,6 +19,7 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS downloads_user ON downloads (user_id, at)",
     "CREATE TABLE IF NOT EXISTS files "
     "(key TEXT PRIMARY KEY, kind TEXT NOT NULL, file_id TEXT NOT NULL, caption TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS channels (username TEXT PRIMARY KEY)",
 )
 NEW_COLUMNS = (
     ("lang", "TEXT"), ("blocked", "INTEGER NOT NULL DEFAULT 0"),
@@ -128,6 +129,16 @@ class Storage:
     def find_user(self, username: str) -> int | None:
         row = self._one("SELECT id FROM users WHERE LOWER(username)=LOWER(?) ORDER BY seen DESC", username)
         return row[0] if row else None
+
+    # majburiy obuna kanallari (@nom ko'rinishida)
+    def add_channel(self, username: str) -> None:
+        self._run("INSERT INTO channels VALUES (?) ON CONFLICT (username) DO NOTHING", username.lower())
+
+    def remove_channel(self, username: str) -> bool:
+        return self._query("DELETE FROM channels WHERE username=?", (username.lower(),)).rowcount > 0
+
+    def channels(self) -> list[str]:
+        return [r[0] for r in self._query("SELECT username FROM channels ORDER BY username").fetchall()]
 
     # yuklashlar
     def log_download(self, user_id: int, site: str) -> None:

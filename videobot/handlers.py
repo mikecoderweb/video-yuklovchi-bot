@@ -26,7 +26,7 @@ from aiogram.types import (
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from . import config, downloader, gallery, media, music, texts
-from .access import is_staff, is_subscribed
+from .access import is_staff, missing_channels
 from .notify import notify_admin
 from .security import is_safe_url, is_youtube, platform_name
 from .storage import Storage
@@ -178,8 +178,8 @@ async def on_lang(c: CallbackQuery, storage: Storage):
 
 
 @router.callback_query(F.data == "checksub")
-async def on_check_sub(c: CallbackQuery, bot: Bot, lang: str):
-    if await is_subscribed(bot, c.from_user.id):
+async def on_check_sub(c: CallbackQuery, storage: Storage, bot: Bot, lang: str):
+    if not await missing_channels(bot, storage, c.from_user.id):
         await safe_answer(c)
         await safe_edit(c.message, t(lang, "sub_ok"))
     else:

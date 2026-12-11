@@ -15,24 +15,39 @@ from .texts import guess_lang, t
 log = logging.getLogger(__name__)
 
 
-async def is_subscribed(bot: Bot, user_id: int) -> bool:
-    if not config.REQUIRED_CHANNEL or user_id == config.ADMIN_ID:
-        return True
-    try:
-        member = await bot.get_chat_member(config.REQUIRED_CHANNEL, user_id)
-    except TelegramAPIError as e:
-        # noto'g'ri sozlama butun botni to'xtatib qo'ymasin
-        log.error("Obunani tekshirib bo'lmadi: %s", e)
-        await notify_admin(bot, "Obuna tekshiruvi ishlamayapti", f"Bot kanalda adminmi? {e}")
-        return True
-    if member.status == ChatMemberStatus.RESTRICTED:
-        return member.is_member
-    return member.status not in (ChatMemberStatus.LEFT, ChatMemberStatus.KICKED)
+def required_channels(storage) -> list[str]:
+    """Bot ichida qo'shilgan kanallar va (bo'lsa) REQUIRED_CHANNEL sozlamasi."""
+    channels = storage.channels()
+    env = config.REQUIRED_CHANNEL.lower()
+    return channels + [env] if env and env not in channels else channels
 
 
-def subscribe_keyboard(lang: str) -> InlineKeyboardMarkup:
+async def missing_channels(bot: Bot, storage, user_id: int) -> list[str]:
+    """Foydalanuvchi hali obuna bo'lmagan kanallar."""
+    if is_staff(storage, user_id):
+        return []
+    missing = []
+    for channel in required_channels(storage):
+        try:
+            member = await bot.get_chat_member(channel, user_id)
+        except TelegramAPIError as e:
+            # noto'g'ri sozlama butun botni to'xtatib qo'ymasin
+            log.error("Obunani tekshirib bo'lmadi: %s", e)
+            await notify_admin(bot, "Obuna tekshiruvi ishlamayapti", f"Bot {channel} kanalida adminmi? {e}")
+            continue
+        if member.status == ChatMemberStatus.RESTRICTED:
+            joined = member.is_member
+        else:
+            joined = member.status not in (ChatMemberStatus.LEFT, ChatMemberStatus.KICKED)
+        if not joined:
+            missing.append(channel)
+    return missing
+
+
+def subscribe_keyboard(lang: str, channels: list[str]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text=t(lang, "open_channel"), url=f"https://t.me/{config.REQUIRED_CHANNEL.lstrip('@')}")
+    for channel in channels:
+        kb.button(text=f"📢 {channel}", url=f"https://t.me/{channel.lstrip('@')}")
     kb.button(text=t(lang, "check_sub"), callback_data="checksub")
     kb.adjust(1)
     return kb.as_markup()
@@ -64,10 +79,11 @@ class AccessMiddleware(BaseMiddleware):
             total = storage.stats()["users"]
             await feed(data["bot"], f"👤 Yangi foydalanuvchi: {who(user.id, user.full_name, user.username)}\nJami: {total}")
         lang = data["lang"] = storage.get_lang(user.id) or guess_lang(user.language_code)
-        if not staff and needs_subscription(event) and not await is_subscribed(data["bot"], user.id):
+        missing = await missing_channels(data["bot"], storage, user.id) if needs_subscription(event) else []
+        if missing:
             if isinstance(event, CallbackQuery):
                 await event.answer(t(lang, "sub_no"), show_alert=True)
             else:
-                await event.reply(t(lang, "subscribe"), reply_markup=subscribe_keyboard(lang))
+                await event.reply(t(lang, "subscribe"), reply_markup=subscribe_keyboard(lang, missing))
             return None
         return await handler(event, data)

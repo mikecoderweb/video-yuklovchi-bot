@@ -1,16 +1,18 @@
-"""Admin panel: statistika, bloklash, hammaga xabar."""
+"""Admin panel: statistika, bloklash, majburiy kanallar, reklama."""
 import asyncio
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot, F, Router
+from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from . import config, notify
-from .access import is_staff
+from .access import is_staff, required_channels
 from .storage import Storage
 from .texts import clip
 
@@ -30,6 +32,8 @@ def is_super(event: Message) -> bool:
 router.message.filter(staff_only)
 router.callback_query.filter(staff_only)
 _tasks: set[asyncio.Task] = set()
+waiting_ad: set[int] = set()  # /reklama bosib, reklama xabarini yuborishi kutilayotganlar
+CHANNEL_RE = re.compile(r"(?:@|(?:https?://)?t\.me/)?([A-Za-z]\w{3,31})/?")
 
 
 @router.message(Command("admin"))
@@ -38,8 +42,13 @@ async def cmd_admin(m: Message):
         "🛠 <b>Admin panel</b>\n"
         "/stats — statistika\n"
         "/users — oxirgi foydalanuvchilar\n"
-        "/broadcast — xabarga javob (reply) qilib yozing, hammaga yuboriladi\n"
-        "/block ID · /unblock ID"
+        "/block ID · /unblock ID\n\n"
+        "📣 <b>Reklama</b>\n"
+        "/reklama — hammaga reklama yuborish\n\n"
+        "📢 <b>Majburiy obuna</b>\n"
+        "/addchannel @kanal — kanal qo'shish\n"
+        "/delchannel @kanal — kanalni olib tashlash\n"
+        "/channels — kanallar ro'yxati"
     )
     if is_super(m):
         text += (
@@ -134,15 +143,77 @@ async def cmd_block(m: Message, command: CommandObject, storage: Storage):
     await m.answer("⛔ Bloklandi" if blocked else "✅ Blokdan chiqarildi")
 
 
-@router.message(Command("broadcast"))
-async def cmd_broadcast(m: Message, storage: Storage):
-    if not m.reply_to_message:
-        await m.answer("Yubormoqchi bo'lgan xabarga reply qilib /broadcast yozing.")
+def channel_name(arg: str | None) -> str | None:
+    """@kanal, kanal yoki t.me/kanal -> @kanal. Yopiq (taklif) havolalari mos kelmaydi."""
+    found = CHANNEL_RE.fullmatch((arg or "").strip())
+    return f"@{found[1].lower()}" if found else None
+
+
+@router.message(Command("addchannel"))
+async def cmd_add_channel(m: Message, command: CommandObject, storage: Storage, bot: Bot):
+    channel = channel_name(command.args)
+    if not channel:
+        await m.answer("Foydalanish: /addchannel @kanal")
         return
+    try:
+        member = await bot.get_chat_member(channel, bot.id)
+        is_bot_admin = member.status == ChatMemberStatus.ADMINISTRATOR
+    except TelegramAPIError:
+        is_bot_admin = False
+    if not is_bot_admin:
+        await m.answer(f"❌ Avval botni {channel} kanaliga <b>admin</b> qilib qo'shing, keyin qayta urinib ko'ring.")
+        return
+    storage.add_channel(channel)
+    await m.answer(f"✅ {channel} qo'shildi. Endi foydalanuvchilar unga obuna bo'lmasa, botdan foydalana olmaydi.")
+
+
+@router.message(Command("delchannel"))
+async def cmd_del_channel(m: Message, command: CommandObject, storage: Storage):
+    channel = channel_name(command.args)
+    if not channel:
+        await m.answer("Foydalanish: /delchannel @kanal")
+    elif storage.remove_channel(channel):
+        await m.answer(f"✅ {channel} olib tashlandi.")
+    else:
+        await m.answer("Bu kanal ro'yxatda yo'q: /channels")
+
+
+@router.message(Command("channels"))
+async def cmd_channels(m: Message, storage: Storage):
+    channels = required_channels(storage)
+    await m.answer(
+        "📢 <b>Majburiy kanallar</b>\n\n" + "\n".join(channels) if channels
+        else "Majburiy obuna o'chiq. Yoqish: /addchannel @kanal"
+    )
+
+
+async def confirm_ad(m: Message, ad: Message, storage: Storage):
     kb = InlineKeyboardBuilder()
-    kb.button(text="✅ Yuborish", callback_data=f"bc:{m.reply_to_message.message_id}")
+    kb.button(text="✅ Yuborish", callback_data=f"bc:{ad.message_id}")
     kb.button(text="✖️ Bekor", callback_data="bc:no")
     await m.answer(f"{len(storage.user_ids())} kishiga yuborilsinmi?", reply_markup=kb.as_markup())
+
+
+@router.message(Command("reklama", "broadcast"))
+async def cmd_broadcast(m: Message, storage: Storage):
+    if m.reply_to_message:
+        await confirm_ad(m, m.reply_to_message, storage)
+        return
+    waiting_ad.add(m.from_user.id)
+    await m.answer("📣 Reklama xabarini yuboring (matn, rasm yoki video).\nBekor qilish: /cancel")
+
+
+@router.message(Command("cancel"))
+async def cmd_cancel(m: Message):
+    waiting_ad.discard(m.from_user.id)
+    await m.answer("Bekor qilindi.")
+
+
+# buyruq bo'lmagan keyingi xabar reklama deb olinadi (havolali bo'lsa ham yuklanmaydi)
+@router.message(lambda m: m.from_user.id in waiting_ad and not (m.text or "").startswith("/"))
+async def on_ad(m: Message, storage: Storage):
+    waiting_ad.discard(m.from_user.id)
+    await confirm_ad(m, m, storage)
 
 
 @router.callback_query(F.data.startswith("bc:"))

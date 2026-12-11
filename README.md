@@ -90,7 +90,12 @@ Katta fayllar uchun diskda joy va `MAX_CONCURRENT` ni hisobga oling.
 
 ## Admin
 
-`/admin`, `/stats`, `/users`, `/broadcast` (xabarga reply), `/block ID`, `/unblock ID`.
+`/admin`, `/stats`, `/users`, `/block ID`, `/unblock ID`.
+
+Reklama: `/reklama`, keyin xabarni yuboring.
+
+Majburiy obuna: `/addchannel @kanal`, `/delchannel @kanal`, `/channels`
+(bot kanalda admin bo'lishi kerak).
 
 `ADMIN_ID` — superadmin. Faqat u `/addadmin`, `/deladmin` (ID yoki @username),
 `/admins` va `/feed` ni ishlata oladi.

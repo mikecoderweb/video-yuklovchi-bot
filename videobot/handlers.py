@@ -402,9 +402,7 @@ async def on_download(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, b
         busy_users.discard(req.user)
 
 
-def song_keyboard(lang: str) -> InlineKeyboardMarkup | None:
-    if not config.AUDD_TOKEN:
-        return None
+def song_keyboard(lang: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.button(text=t(lang, "find_song"), callback_data="song")
     return kb.as_markup()
@@ -519,7 +517,7 @@ async def send_result(card, result, quality, storage, cache_key, bot_username, l
 async def on_song(c: CallbackQuery, storage: Storage, bot: Bot, lang: str):
     user = c.from_user.id
     video = getattr(c.message, "video", None)
-    if not config.AUDD_TOKEN or not video:
+    if not video:
         await safe_answer(c, t(lang, "song_fail"), alert=True)
         return
     if user in busy_users:
@@ -536,7 +534,7 @@ async def on_song(c: CallbackQuery, storage: Storage, bot: Bot, lang: str):
         path = workdir / "video.mp4"
         await bot.download(video.file_id, destination=path, timeout=300)
         song = await music.recognize(path)
-        storage.log_download(user, "audd")  # pullik API: limitga kiradi
+        storage.log_download(user, "shazam")  # kunlik limitga kiradi
         if not song:
             await c.message.reply(t(lang, "song_none"))
             return

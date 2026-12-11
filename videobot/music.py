@@ -1,24 +1,25 @@
-"""Qo'shiqni aniqlash (audd.io). AUDD_TOKEN bo'lmasa o'chirilgan."""
+"""Qo'shiqni aniqlash (Shazam, tekin, token kerak emas).
+
+shazamio norasmiy kutubxona: Shazam o'zgarsa ishlamay qolishi mumkin.
+"""
+import asyncio
 from pathlib import Path
 
-import aiohttp
+from shazamio import Shazam
 
-from . import config, media
+from . import media
 
-API_URL = "https://api.audd.io/"
+
+def parse(data: dict) -> dict | None:
+    track = data.get("track")
+    if not track:
+        return None
+    return {"artist": track.get("subtitle"), "title": track.get("title"), "song_link": track.get("url")}
 
 
 async def recognize(video: Path) -> dict | None:
     """{'artist', 'title', 'song_link'} yoki topilmasa None."""
     clip = video.with_suffix(".clip.mp3")
     await media.cut_audio(video, clip, seconds=20)
-    form = aiohttp.FormData()
-    form.add_field("api_token", config.AUDD_TOKEN)
-    form.add_field("file", clip.read_bytes(), filename="clip.mp3")
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
-        async with session.post(API_URL, data=form) as response:
-            response.raise_for_status()
-            data = await response.json(content_type=None)
-    if data.get("status") != "success":
-        raise RuntimeError(f"AudD: {data.get('error')}")
-    return data.get("result")
+    async with Shazam() as shazam:  # ulanish yopiladi
+        return parse(await asyncio.wait_for(shazam.recognize(str(clip)), timeout=60))

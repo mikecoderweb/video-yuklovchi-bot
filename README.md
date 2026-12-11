@@ -106,7 +106,7 @@ Bot sizga yozishi uchun avval o'zingiz `/start` bosing.
 | `videobot/handlers.py` | buyruqlar, tugmalar, yuklash jarayoni |
 | `videobot/downloader.py` | video va MP3 (yt-dlp) |
 | `videobot/gallery.py` | rasm postlari va karusel (gallery-dl) |
-| `videobot/music.py` | qo'shiqni aniqlash (audd.io) |
+| `videobot/music.py` | qo'shiqni aniqlash (Shazam) |
 | `videobot/access.py` | bloklash, til, majburiy obuna |
 | `videobot/admin.py`, `notify.py` | admin panel, xato xabarlari |
 | `videobot/security.py` | havolani tekshirish (SSRF himoyasi) |

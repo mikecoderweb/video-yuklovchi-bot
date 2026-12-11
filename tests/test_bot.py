@@ -8,7 +8,7 @@ import re
 import unittest
 from pathlib import Path
 
-from videobot import access, config, downloader, gallery, media, security, texts
+from videobot import access, config, downloader, gallery, media, music, security, texts
 from videobot.handlers import Request, format_keyboard, quality_ladder
 from videobot.storage import Storage
 
@@ -152,6 +152,11 @@ class GalleryTest(unittest.TestCase):
             self.assertEqual([access.is_staff(s, u) for u in (1, 7, 8)], [True, True, False])
         s.set_admin(7, False)
         self.assertFalse(s.is_admin(7))
+
+    def test_shazam_answer(self):
+        self.assertIsNone(music.parse({"matches": []}))
+        data = {"track": {"title": "T", "subtitle": "A", "url": "https://x"}}
+        self.assertEqual(music.parse(data), {"artist": "A", "title": "T", "song_link": "https://x"})
 
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])

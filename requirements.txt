@@ -5,3 +5,4 @@ python-dotenv
 imageio-ffmpeg
 certifi
 psycopg[binary]
+shazamio>=0.9

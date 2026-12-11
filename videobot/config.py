@@ -48,7 +48,6 @@ _SECRET_COOKIES = Path("/etc/secrets/cookies.txt")
 COOKIES_FILE = os.getenv("COOKIES_FILE", "").strip() or (str(_SECRET_COOKIES) if _SECRET_COOKIES.is_file() else "")
 DAILY_LIMIT = _int("DAILY_LIMIT", 30)  # 0 = cheksiz
 REQUIRED_CHANNEL = os.getenv("REQUIRED_CHANNEL", "").strip()  # @kanal
-AUDD_TOKEN = os.getenv("AUDD_TOKEN", "").strip()
 BOT_API_URL = os.getenv("BOT_API_URL", "").strip()  # Local Bot API server
 BOT_API_LOCAL_FILES = _int("BOT_API_LOCAL_FILES", 0) == 1
 FFMPEG = find_ffmpeg()

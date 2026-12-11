@@ -1,5 +1,6 @@
 """Adminga xato haqida xabar (bir xil xato 10 daqiqada bir marta)."""
 import logging
+import re
 import time
 
 from aiogram import Bot
@@ -39,6 +40,8 @@ async def notify_admin(bot: Bot, kind: str, details: str) -> None:
     _last[kind] = now
     if config.BOT_TOKEN:
         details = details.replace(config.BOT_TOKEN, "<token>")
+    # kim nima yuklayotgani adminga ko'rinmaydi: xato matnidagi havolalar o'chiriladi
+    details = re.sub(r"https?://[^\s'\"<>)]+", "<havola>", details)
     try:
         await bot.send_message(config.ADMIN_ID, f"🚨 <b>{clip(kind, 100)}</b>\n<code>{clip(details, 700)}</code>")
     except TelegramAPIError:

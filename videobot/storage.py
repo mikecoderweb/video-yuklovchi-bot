@@ -23,6 +23,7 @@ SCHEMA = (
 NEW_COLUMNS = (
     ("lang", "TEXT"), ("blocked", "INTEGER NOT NULL DEFAULT 0"),
     ("name", "TEXT"), ("username", "TEXT"), ("seen", "DOUBLE PRECISION"),
+    ("admin", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -90,13 +91,6 @@ class Storage:
             " FROM users ORDER BY seen DESC NULLS LAST LIMIT ?", (limit,)
         ).fetchall()
 
-    def recent_downloads(self, limit: int = 20) -> list[tuple]:
-        """(vaqt, sayt, id, ism, username)"""
-        return self._query(
-            "SELECT d.at, d.site, d.user_id, u.name, u.username FROM downloads d"
-            " LEFT JOIN users u ON u.id=d.user_id ORDER BY d.at DESC LIMIT ?", (limit,)
-        ).fetchall()
-
     def user_ids(self) -> list[int]:
         return [r[0] for r in self._query("SELECT id FROM users WHERE blocked=0").fetchall()]
 
@@ -115,6 +109,25 @@ class Storage:
     def is_blocked(self, user_id: int) -> bool:
         row = self._one("SELECT blocked FROM users WHERE id=?", user_id)
         return bool(row and row[0])
+
+    # adminlar (superadmin bazada emas, ADMIN_ID da turadi)
+    def set_admin(self, user_id: int, admin: bool) -> None:
+        self.add_user(user_id)
+        # yangi admin bloklangan bo'lsa, blokdan chiqadi
+        sql = "UPDATE users SET admin=1, blocked=0 WHERE id=?" if admin else "UPDATE users SET admin=0 WHERE id=?"
+        self._run(sql, user_id)
+
+    def is_admin(self, user_id: int) -> bool:
+        row = self._one("SELECT admin FROM users WHERE id=?", user_id)
+        return bool(row and row[0])
+
+    def admins(self) -> list[tuple]:
+        """(id, ism, username)"""
+        return self._query("SELECT id, name, username FROM users WHERE admin=1 ORDER BY id").fetchall()
+
+    def find_user(self, username: str) -> int | None:
+        row = self._one("SELECT id FROM users WHERE LOWER(username)=LOWER(?) ORDER BY seen DESC", username)
+        return row[0] if row else None
 
     # yuklashlar
     def log_download(self, user_id: int, site: str) -> None:

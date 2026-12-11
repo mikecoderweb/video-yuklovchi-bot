@@ -90,7 +90,11 @@ Katta fayllar uchun diskda joy va `MAX_CONCURRENT` ni hisobga oling.
 
 ## Admin
 
-`/admin`, `/stats`, `/broadcast` (xabarga reply), `/block ID`, `/unblock ID`.
+`/admin`, `/stats`, `/users`, `/broadcast` (xabarga reply), `/block ID`, `/unblock ID`.
+
+`ADMIN_ID` — superadmin. Faqat u `/addadmin`, `/deladmin` (ID yoki @username),
+`/admins` va `/feed` ni ishlata oladi.
+
 Yuklashda xato bo'lsa adminga xabar keladi (bir xil xato 10 daqiqada bir marta).
 Bot sizga yozishi uchun avval o'zingiz `/start` bosing.
 

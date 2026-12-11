@@ -38,6 +38,11 @@ def subscribe_keyboard(lang: str) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
+def is_staff(storage, user_id: int) -> bool:
+    """Superadmin yoki u tayinlagan admin."""
+    return bool(config.ADMIN_ID) and (user_id == config.ADMIN_ID or storage.is_admin(user_id))
+
+
 def needs_subscription(event: Message | CallbackQuery) -> bool:
     if isinstance(event, CallbackQuery):
         return (event.data or "").startswith(("dl:", "song", "pick:"))
@@ -52,13 +57,14 @@ class AccessMiddleware(BaseMiddleware):
         if not user:
             return None
         storage = data["storage"]
-        if user.id != config.ADMIN_ID and storage.is_blocked(user.id):
+        staff = is_staff(storage, user.id)
+        if not staff and storage.is_blocked(user.id):
             return None
         if storage.touch(user.id, user.full_name, user.username) and user.id != config.ADMIN_ID:
             total = storage.stats()["users"]
             await feed(data["bot"], f"👤 Yangi foydalanuvchi: {who(user.id, user.full_name, user.username)}\nJami: {total}")
         lang = data["lang"] = storage.get_lang(user.id) or guess_lang(user.language_code)
-        if needs_subscription(event) and not await is_subscribed(data["bot"], user.id):
+        if not staff and needs_subscription(event) and not await is_subscribed(data["bot"], user.id):
             if isinstance(event, CallbackQuery):
                 await event.answer(t(lang, "sub_no"), show_alert=True)
             else:

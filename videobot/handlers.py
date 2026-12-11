@@ -26,8 +26,8 @@ from aiogram.types import (
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from . import config, downloader, gallery, media, music, texts
-from .access import is_subscribed
-from .notify import feed, notify_admin, who
+from .access import is_staff, is_subscribed
+from .notify import notify_admin
 from .security import is_safe_url, is_youtube, platform_name
 from .storage import Storage
 from .texts import t
@@ -191,13 +191,8 @@ def site_of(url: str) -> str:
     return (urlsplit(url).hostname or "?").lower().removeprefix("www.").removeprefix("m.")
 
 
-async def report_download(bot: Bot, user, site: str) -> None:
-    if user.id != config.ADMIN_ID:
-        await feed(bot, f"📥 {who(user.id, user.full_name, user.username)} yukladi: {texts.clip(site, 40)}")
-
-
 def over_limit(storage: Storage, user: int) -> bool:
-    if not config.DAILY_LIMIT or user == config.ADMIN_ID:
+    if not config.DAILY_LIMIT or is_staff(storage, user):
         return False
     return storage.downloads_today(user) >= config.DAILY_LIMIT
 
@@ -226,7 +221,6 @@ async def on_link(m: Message, storage: Storage, bot: Bot, lang: str, bot_usernam
             if await send_gallery(m, url, bot_username):
                 storage.log_download(user, site_of(url))
                 await safe_delete(wait)
-                await report_download(bot, m.from_user, site_of(url))
                 return
             # story'ni yt-dlp ham login'siz ocholmaydi
             if gallery.is_story_url(url):
@@ -286,7 +280,7 @@ async def show_card(m: Message, wait: Message, url: str, bot: Bot, lang: str):
         if site_of(url).endswith("instagram.com") and key in ("private", "failed"):
             key = "ig_login"
         if key in ("failed", "ig_login", "blocked"):
-            await notify_admin(bot, f"Havola ochilmadi: {site_of(url)}", f"{url}\n{e!r}")
+            await notify_admin(bot, f"Havola ochilmadi: {site_of(url)}", repr(e))
         await wait.edit_text(t(lang, key))
         return
 
@@ -389,7 +383,6 @@ async def on_download(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, b
         else:
             await download_and_send(card, token, req, quality, storage, cache_key, bot_username)
         storage.log_download(req.user, req.site)
-        await report_download(bot, c.from_user, req.site)
     except Exception as e:
         if isinstance(e, downloader.CancelledByUser):
             note = t(lang, "stopped")
@@ -400,7 +393,7 @@ async def on_download(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, b
             key = texts.error_key(e)
             note = t(lang, key)
             if key == "failed":
-                await notify_admin(bot, f"Yuklashda xato: {req.site}", f"{req.url}\n{e!r}")
+                await notify_admin(bot, f"Yuklashda xato: {req.site}", repr(e))
         # tugmalar qaytadi: havolani qayta yubormasdan urinib ko'rish mumkin
         remember(token, req)
         await safe_edit(card, f"{req.caption}\n\n{note}", format_keyboard(token, req))

@@ -10,28 +10,79 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from . import config, notify
+from .access import is_staff
 from .storage import Storage
 from .texts import clip
 
 log = logging.getLogger(__name__)
 router = Router()
+
+
+async def staff_only(event: Message | CallbackQuery, storage: Storage) -> bool:
+    return is_staff(storage, event.from_user.id)
+
+
+def is_super(event: Message) -> bool:
+    return event.from_user.id == config.ADMIN_ID
+
+
 # ADMIN_ID=0 bo'lsa hech kim admin emas
-router.message.filter(F.from_user.id == config.ADMIN_ID)
-router.callback_query.filter(F.from_user.id == config.ADMIN_ID)
+router.message.filter(staff_only)
+router.callback_query.filter(staff_only)
 _tasks: set[asyncio.Task] = set()
 
 
 @router.message(Command("admin"))
 async def cmd_admin(m: Message):
-    await m.answer(
+    text = (
         "🛠 <b>Admin panel</b>\n"
         "/stats — statistika\n"
         "/users — oxirgi foydalanuvchilar\n"
-        "/activity — oxirgi yuklashlar\n"
-        "/feed — jonli xabarlarni yoqish/o'chirish\n"
         "/broadcast — xabarga javob (reply) qilib yozing, hammaga yuboriladi\n"
         "/block ID · /unblock ID"
     )
+    if is_super(m):
+        text += (
+            "\n\n👑 <b>Superadmin</b>\n"
+            "/addadmin ID yoki @username — admin tayinlash\n"
+            "/deladmin ID yoki @username — adminlikdan olish\n"
+            "/admins — adminlar ro'yxati\n"
+            "/feed — yangi foydalanuvchi xabarlarini yoqish/o'chirish"
+        )
+    await m.answer(text)
+
+
+@router.message(Command("addadmin", "deladmin"), is_super)
+async def cmd_set_admin(m: Message, command: CommandObject, storage: Storage, bot: Bot):
+    arg = (command.args or "").strip()
+    if arg.isdigit():
+        user_id = int(arg)
+    elif arg.startswith("@"):
+        user_id = storage.find_user(arg[1:])
+        if not user_id:
+            await m.answer("Bu odam botda topilmadi. Avval u botga /start bossin.")
+            return
+    else:
+        await m.answer(f"Foydalanish: /{command.command} 123456789 yoki /{command.command} @username")
+        return
+    if user_id == config.ADMIN_ID:
+        await m.answer("👑 Siz superadminsiz, buni o'zgartirib bo'lmaydi.")
+        return
+    add = command.command == "addadmin"
+    storage.set_admin(user_id, add)
+    await m.answer(f"✅ <code>{user_id}</code> " + ("admin qilindi" if add else "adminlikdan olindi"))
+    try:
+        await bot.send_message(
+            user_id, "🛠 Siz admin qilib tayinlandingiz: /admin" if add else "Siz endi admin emassiz."
+        )
+    except TelegramAPIError:
+        await m.answer("ℹ️ Unga xabar bormadi: u hali botga /start bosmagan.")
+
+
+@router.message(Command("admins"), is_super)
+async def cmd_admins(m: Message, storage: Storage):
+    lines = [f"{notify.who(uid, name, username)} · <code>{uid}</code>" for uid, name, username in storage.admins()]
+    await m.answer("🛠 <b>Adminlar</b>\n\n" + ("\n".join(lines) or "Hali yo'q. Tayinlash: /addadmin ID"))
 
 
 @router.message(Command("stats"))
@@ -63,16 +114,7 @@ async def cmd_users(m: Message, storage: Storage):
     await m.answer(f"👥 <b>Foydalanuvchilar: {total}</b>\n\n" + ("\n".join(lines) or "—"))
 
 
-@router.message(Command("activity"))
-async def cmd_activity(m: Message, storage: Storage):
-    lines = [
-        f"{when(at)} · {notify.who(uid, name, username)} · {clip(site, 40)}"
-        for at, site, uid, name, username in storage.recent_downloads()
-    ]
-    await m.answer("📥 <b>Oxirgi yuklashlar</b>\n\n" + ("\n".join(lines) or "Hali yo'q"))
-
-
-@router.message(Command("feed"))
+@router.message(Command("feed"), is_super)
 async def cmd_feed(m: Message):
     notify.feed_on = not notify.feed_on
     await m.answer("🔔 Jonli xabarlar yoqildi" if notify.feed_on else "🔕 Jonli xabarlar o'chirildi")
@@ -85,6 +127,9 @@ async def cmd_block(m: Message, command: CommandObject, storage: Storage):
         await m.answer("Foydalanish: /block 123456789")
         return
     blocked = command.command == "block"
+    if blocked and is_staff(storage, int(arg)):
+        await m.answer("Adminni bloklab bo'lmaydi.")
+        return
     storage.set_blocked(int(arg), blocked)
     await m.answer("⛔ Bloklandi" if blocked else "✅ Blokdan chiqarildi")
 

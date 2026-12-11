@@ -8,7 +8,7 @@ import re
 import unittest
 from pathlib import Path
 
-from videobot import config, downloader, gallery, media, security, texts
+from videobot import access, config, downloader, gallery, media, security, texts
 from videobot.handlers import Request, format_keyboard, quality_ladder
 from videobot.storage import Storage
 
@@ -138,9 +138,20 @@ class GalleryTest(unittest.TestCase):
             self.assertFalse(s.touch(5, "Ali <b>", "ali"))
             s.log_download(5, "tiktok.com")
             self.assertEqual(s.recent_users()[0][-1], 1)
-            self.assertEqual(s.recent_downloads()[0][1:], ("tiktok.com", 5, "Ali <b>", "ali"))
             s.db.close()
         self.assertNotIn("<b>", notify.who(5, "Ali <b>", None))
+
+    def test_admins(self):
+        s = Storage(":memory:")
+        s.touch(7, "Vali", "Vali_1")
+        s.set_blocked(7, True)
+        self.assertEqual(s.find_user("vali_1"), 7)
+        s.set_admin(7, True)
+        self.assertEqual((s.is_admin(7), s.is_blocked(7), s.admins()), (True, False, [(7, "Vali", "Vali_1")]))
+        with mock.patch.object(config, "ADMIN_ID", 1):
+            self.assertEqual([access.is_staff(s, u) for u in (1, 7, 8)], [True, True, False])
+        s.set_admin(7, False)
+        self.assertFalse(s.is_admin(7))
 
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])

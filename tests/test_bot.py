@@ -170,6 +170,12 @@ class GalleryTest(unittest.TestCase):
         for text in ("", None, "https://t.me/+abcdef", "@a b"):
             self.assertIsNone(admin.channel_name(text))
 
+    def test_proxy_is_only_for_youtube(self):
+        with mock.patch.object(config, "YT_PROXY", "socks5h://127.0.0.1:1"):
+            self.assertEqual(downloader.base_opts("https://youtu.be/x")["proxy"], "socks5h://127.0.0.1:1")
+            self.assertNotIn("cookiefile", downloader.base_opts("https://youtu.be/x"))
+            self.assertNotIn("proxy", downloader.base_opts("https://www.tiktok.com/@a/video/1"))
+
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])
 

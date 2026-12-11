@@ -8,12 +8,12 @@ LANGS = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "en": "�
 # har bir kalit: (uz, ru, en)
 _T = {
     "welcome": (
-        "👋 <b>Salom, {name}!</b>\n\nInstagram, TikTok, Facebook, X, Pinterest va boshqa saytlardan "
-        "video va rasm yuklab beraman.\n\n📎 <b>Havolani yuboring</b>.\n🌐 Til: /lang",
-        "👋 <b>Привет, {name}!</b>\n\nСкачиваю видео и фото из Instagram, TikTok, Facebook, X, "
-        "Pinterest и других сайтов.\n\n📎 <b>Отправьте ссылку</b>.\n🌐 Язык: /lang",
-        "👋 <b>Hi, {name}!</b>\n\nI download videos and photos from Instagram, TikTok, Facebook, X, "
-        "Pinterest and more.\n\n📎 <b>Send me a link</b>.\n🌐 Language: /lang",
+        "👋 <b>Salom, {name}!</b>\n\nInstagram, TikTok, YouTube, Facebook, X va boshqa saytlardan "
+        "video, rasm va musiqa yuklab beraman.\n\n📎 <b>Havolani yuboring</b> yoki qo'shiq nomini yozing.\n🌐 Til: /lang",
+        "👋 <b>Привет, {name}!</b>\n\nСкачиваю видео, фото и музыку из Instagram, TikTok, YouTube, "
+        "Facebook, X и других сайтов.\n\n📎 <b>Отправьте ссылку</b> или название песни.\n🌐 Язык: /lang",
+        "👋 <b>Hi, {name}!</b>\n\nI download video, photos and music from Instagram, TikTok, YouTube, "
+        "Facebook, X and more.\n\n📎 <b>Send me a link</b> or type a song name.\n🌐 Language: /lang",
     ),
     "help": (
         "ℹ️ <b>Qanday ishlatiladi?</b>\n\n1️⃣ Havola yuboring\n2️⃣ Sifatni yoki MP3 ni tanlang\n"
@@ -32,6 +32,11 @@ _T = {
         "📎 Iltimos, video <b>havolasini</b> yuboring.",
         "📎 Пожалуйста, отправьте <b>ссылку</b> на видео.",
         "📎 Please send a video <b>link</b>.",
+    ),
+    "search_results": (
+        "🎵 <b>{q}</b>\n\nQo'shiqni tanlang:",
+        "🎵 <b>{q}</b>\n\nВыберите песню:",
+        "🎵 <b>{q}</b>\n\nPick a song:",
     ),
     "choose_lang": ("🌐 Tilni tanlang:", "🌐 Выберите язык:", "🌐 Choose a language:"),
     "lang_set": ("✅ Til: o'zbekcha", "✅ Язык: русский", "✅ Language: English"),
@@ -91,11 +96,6 @@ _T = {
         "🚧 <b>YouTube hozircha serverimizni bloklayapti.</b> Birozdan keyin urinib ko'ring.",
         "🚧 <b>YouTube временно блокирует наш сервер.</b> Попробуйте позже.",
         "🚧 <b>YouTube is blocking our server right now.</b> Try again later.",
-    ),
-    "no_youtube": (
-        "🚫 YouTube qo'llab-quvvatlanmaydi. Instagram, TikTok, Facebook, X yoki Pinterest havolasini yuboring.",
-        "🚫 YouTube не поддерживается. Отправьте ссылку из Instagram, TikTok, Facebook, X или Pinterest.",
-        "🚫 YouTube is not supported. Send an Instagram, TikTok, Facebook, X or Pinterest link.",
     ),
     "unsupported": ("❌ Bu sayt qo'llab-quvvatlanmaydi.", "❌ Этот сайт не поддерживается.", "❌ This site is not supported."),
     "failed": (

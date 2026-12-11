@@ -51,6 +51,8 @@ REQUIRED_CHANNEL = os.getenv("REQUIRED_CHANNEL", "").strip()  # @kanal
 BOT_API_URL = os.getenv("BOT_API_URL", "").strip()  # Local Bot API server
 BOT_API_LOCAL_FILES = _int("BOT_API_LOCAL_FILES", 0) == 1
 FFMPEG = find_ffmpeg()
+# faqat YouTube uchun proxy. Bo'sh bo'lsa Docker'da tekin WARP ulanadi (warp.py)
+YT_PROXY = os.getenv("YT_PROXY", "").strip()
 
 # Webhook: Render o'zi RENDER_EXTERNAL_URL beradi. Bo'sh bo'lsa polling ishlaydi.
 SERVERLESS = bool(os.getenv("VERCEL"))

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import yt_dlp
 
 from . import config
-from .security import known_platform
+from .security import is_youtube, known_platform
 
 MEDIA_EXT = {".mp4", ".mkv", ".webm", ".mov", ".mp3", ".m4a"}
 
@@ -48,7 +48,10 @@ def base_opts(url: str) -> dict:
     if config.FFMPEG:
         opts["ffmpeg_location"] = config.FFMPEG
     opts["js_runtimes"] = {"node": {}}  # YouTube uchun
-    if config.COOKIES_FILE and Path(config.COOKIES_FILE).is_file():
+    if config.YT_PROXY and is_youtube(url):
+        # proxy orqali cookie'siz: akkaunt boshqa mamlakatdan kirgandek ko'rinmasin
+        opts["proxy"] = config.YT_PROXY
+    elif config.COOKIES_FILE and Path(config.COOKIES_FILE).is_file():
         opts["cookiefile"] = config.COOKIES_FILE
     return opts
 
@@ -91,6 +94,21 @@ def _extract(url: str, opts: dict, download: bool) -> dict:
 
 def fetch_info(url: str) -> dict:
     return extract(url, base_opts(url), download=False)
+
+
+def search_music(query: str, limit: int = 6) -> list[dict]:
+    """YouTube'dan nom bo'yicha: [{'id', 'title', 'duration'}]. Uzun va jonli videolar tashlanadi."""
+    opts = base_opts("https://www.youtube.com/")
+    del opts["noplaylist"], opts["playlist_items"]
+    opts["extract_flat"] = True
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"ytsearch{limit * 2}:{query}", download=False)
+    found = [
+        {"id": e["id"], "title": e.get("title") or "?", "duration": e["duration"]}
+        for e in info.get("entries") or []
+        if e and e.get("id") and e.get("duration") and e["duration"] <= config.MAX_DURATION_MIN * 60
+    ]
+    return found[:limit]
 
 
 def resolution(f: dict) -> int:

@@ -28,7 +28,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from . import config, downloader, gallery, media, music, texts
 from .access import is_staff, missing_channels
 from .notify import notify_admin
-from .security import is_safe_url, is_youtube, platform_name
+from .security import is_safe_url, platform_name
 from .storage import Storage
 from .texts import t
 
@@ -208,9 +208,6 @@ async def on_link(m: Message, storage: Storage, bot: Bot, lang: str, bot_usernam
         await m.reply(t(lang, "limit", n=config.DAILY_LIMIT))
         return
     url = URL_RE.search(m.text or m.caption).group(0).rstrip(".,;:!?)")
-    if is_youtube(url):
-        await m.reply(t(lang, "no_youtube"))
-        return
     busy_users.add(user)
     try:
         wait = await m.reply(t(lang, "checking"))
@@ -554,6 +551,85 @@ async def on_song(c: CallbackQuery, storage: Storage, bot: Bot, lang: str):
 @router.message(Command("id"))
 async def cmd_id(m: Message):
     await m.answer(f"🆔 <code>{m.from_user.id}</code>")
+
+
+# ---------------------------------------------------------------- nom bilan qidirish
+@router.message(F.chat.type == ChatType.PRIVATE, F.text, ~F.text.startswith("/"))
+async def on_search(m: Message, storage: Storage, lang: str):
+    user = m.from_user.id
+    storage.add_user(user)
+    query = " ".join(m.text.split())[:100]
+    if len(query) < 2:
+        await m.answer(t(lang, "send_link"))
+        return
+    if user in busy_users:
+        await m.reply(t(lang, "wait_prev"))
+        return
+    busy_users.add(user)
+    try:
+        wait = await m.reply(t(lang, "song_wait"))
+        try:
+            async with probe_slots:
+                found = await asyncio.wait_for(asyncio.to_thread(downloader.search_music, query), timeout=60)
+        except Exception as e:
+            log.warning("Qidiruv (%s): %s", query, e)
+            await wait.edit_text(t(lang, "failed"))
+            return
+        if not found:
+            await wait.edit_text(t(lang, "song_none"))
+            return
+        kb = InlineKeyboardBuilder()
+        for item in found:
+            label = f"{texts.fmt_duration(item['duration'])} · {item['title']}"
+            kb.button(text=label[:60], callback_data=f"pick:{item['id']}")
+        kb.adjust(1)
+        await wait.edit_text(t(lang, "search_results", q=texts.clip(query, 100)), reply_markup=kb.as_markup())
+    finally:
+        busy_users.discard(user)
+
+
+@router.callback_query(F.data.regexp(r"^pick:[\w-]{11}$"))
+async def on_pick(c: CallbackQuery, storage: Storage, bot: Bot, lang: str, bot_username: str):
+    user = c.from_user.id
+    if user in busy_users:
+        await safe_answer(c, t(lang, "wait_prev"), alert=True)
+        return
+    if over_limit(storage, user):
+        await safe_answer(c, t(lang, "limit", n=config.DAILY_LIMIT), alert=True)
+        return
+    video_id = c.data.split(":", 1)[1]
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    cache_key = f"Youtube:{video_id}|mp3"
+    token = uuid.uuid4().hex[:12]
+    req = Request(user, url, f"Youtube:{video_id}", "", [], {}, lang=lang, site="youtube.com")
+    busy_users.add(user)
+    running[token] = req
+    card = None
+    try:
+        await safe_answer(c)
+        # natijalar ro'yxati joyida qoladi: boshqa qo'shiqni ham tanlash mumkin
+        card = await c.message.answer(t(lang, "downloading", what="🎵 MP3"))
+        if await send_cached(card, storage, cache_key, lang):
+            await safe_delete(card)
+        else:
+            await download_and_send(card, token, req, None, storage, cache_key, bot_username)
+        storage.log_download(user, req.site)
+    except Exception as e:
+        if isinstance(e, downloader.CancelledByUser):
+            note = t(lang, "stopped")
+        elif isinstance(e, downloader.TooBigError):
+            note = texts.too_big(lang)
+        else:
+            log.warning("Yuklashda xato (%s)", url, exc_info=True)
+            key = texts.error_key(e)
+            note = t(lang, key)
+            if key == "failed":
+                await notify_admin(bot, "Yuklashda xato: youtube.com", repr(e))
+        if card:
+            await safe_edit(card, note)
+    finally:
+        running.pop(token, None)
+        busy_users.discard(user)
 
 
 @router.message(F.chat.type == ChatType.PRIVATE)

@@ -1,4 +1,5 @@
 """yt-dlp bilan ishlash. Funksiyalar bloklovchi: asyncio.to_thread orqali chaqiriladi."""
+import logging
 import re
 import threading
 from contextlib import nullcontext
@@ -10,6 +11,7 @@ import yt_dlp
 from . import config
 from .security import is_youtube, known_platform
 
+log = logging.getLogger(__name__)
 MEDIA_EXT = {".mp4", ".mkv", ".webm", ".mov", ".mp3", ".m4a"}
 
 
@@ -71,12 +73,37 @@ YOUTUBE_CLIENTS = (None, ["tv_downgraded", "web_safari"], ["mweb", "web_embedded
 def extract(url: str, opts: dict, download: bool) -> dict:
     """Facebook cookie bilan ochilmasa, cookie'siz ham sinaladi (ochiq videolar)."""
     host = (urlsplit(url).hostname or "").lower()
+    if "proxy" in opts and is_youtube(url):
+        return _extract_youtube(url, opts, download)
     try:
         return _extract(url, opts, download)
     except yt_dlp.utils.DownloadError:
         if "cookiefile" not in opts or not host.endswith(("facebook.com", "fb.watch")):
             raise
     return _extract(url, {k: v for k, v in opts.items() if k != "cookiefile"}, download)
+
+
+def youtube_routes(opts: dict) -> list[tuple[str, dict]]:
+    """YouTube goh proxy'ni, goh server IP'sini bloklaydi: navbat bilan sinaladi."""
+    direct = {k: v for k, v in opts.items() if k != "proxy"}
+    routes = [("proxy", opts), ("to'g'ridan-to'g'ri", direct)]
+    if config.COOKIES_FILE and Path(config.COOKIES_FILE).is_file():
+        cookies = {"cookiefile": config.COOKIES_FILE}
+        routes += [("proxy+cookie", opts | cookies), ("cookie", direct | cookies)]
+    return routes
+
+
+def _extract_youtube(url: str, opts: dict, download: bool) -> dict:
+    routes = youtube_routes(opts)
+    for i, (name, attempt) in enumerate(routes):
+        try:
+            info = _extract(url, attempt, download)
+            log.info("YouTube ochildi: %s", name)
+            return info
+        except yt_dlp.utils.DownloadError as e:
+            log.info("YouTube %s orqali ochilmadi", name)
+            if i == len(routes) - 1:
+                raise
 
 
 def _extract(url: str, opts: dict, download: bool) -> dict:

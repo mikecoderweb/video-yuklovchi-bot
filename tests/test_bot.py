@@ -176,6 +176,14 @@ class GalleryTest(unittest.TestCase):
             self.assertNotIn("cookiefile", downloader.base_opts("https://youtu.be/x"))
             self.assertNotIn("proxy", downloader.base_opts("https://www.tiktok.com/@a/video/1"))
 
+    def test_youtube_falls_back_to_direct(self):
+        blocked = yt_dlp.utils.DownloadError("Sign in to confirm you're not a bot")
+        with mock.patch.object(config, "YT_PROXY", "socks5h://127.0.0.1:1"), \
+                mock.patch.object(config, "COOKIES_FILE", ""), \
+                mock.patch.object(yt_dlp.YoutubeDL, "extract_info", side_effect=[blocked, {"id": "x"}]) as call:
+            self.assertEqual(downloader.fetch_info("https://youtu.be/x"), {"id": "x"})
+        self.assertEqual(call.call_count, 2)
+
     def test_url_cannot_be_read_as_option(self):
         self.assertEqual(gallery.command("--exec=x", Path("."))[-2:], ["--", "--exec=x"])
 
